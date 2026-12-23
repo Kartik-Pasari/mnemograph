@@ -80,3 +80,17 @@ class Resolution:
 class Hit:
     chunk_id: int
     score: float
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    hits: tuple[Hit, ...]
+    generation: int | None
+    method: str
+    candidate_count: int
+    unique_seen: int
+    probes: int = 0
+    scanned: int = 0
+    truncated: tuple[str, ...] = ()
+    fallback: bool = False
+    shortfall: int = 0

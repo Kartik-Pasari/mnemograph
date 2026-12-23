@@ -1,0 +1,7 @@
+**
+!pyproject.toml
+!README.md
+!src/mnemograph/*.py
+!src/mnemograph/static/*.html
+!src/mnemograph/static/*.css
+!src/mnemograph/static/*.js

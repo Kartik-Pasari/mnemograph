@@ -37,3 +37,10 @@ Conceptual context, not sources of code, fixtures or performance claims:
   [triggers](https://www.sqlite.org/lang_createtrigger.html): transaction-local
   change detection and source-backed cleanup. The committed generation is
   persisted separately, not inferred from a connection counter on restart.
+- [Official MCP Python SDK v1](https://github.com/modelcontextprotocol/python-sdk/tree/v1.30.0):
+  checked installed 1.30.0 server, stdio and client API documentation;
+  initialized real SDK sessions, listed tools and called them over pipes.
+- [FastAPI response models](https://fastapi.tiangolo.com/tutorial/response-model/),
+  [custom request classes](https://fastapi.tiangolo.com/how-to/custom-request-and-route/)
+  and [Uvicorn settings](https://www.uvicorn.org/settings/): typed synchronous
+  routes, bounded JSON bodies and a single local process.

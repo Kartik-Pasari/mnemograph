@@ -26,11 +26,11 @@ from .extraction import (
     Relation,
     RuleExtractor,
 )
-from .graph import GraphSnapshot, Limits
+from .graph import GraphSnapshot, Limits, Step
 from .lexical import LexicalIndex
 from .retrieval import Mode, RecallResult, Source, assemble, validate_request
 from .storage import SQLiteMemoryStore, StorageError, ValidationError
-from .types import ChunkInput, ChunkRecord, RememberResult
+from .types import ChunkInput, ChunkRecord, DocumentRecord, EntityRecord, RememberResult, StoreStats
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +269,18 @@ class CommittedIndexError(StorageError):
         )
 
 
+class DirtyIndexError(StorageError):
+    """Rebuild before attempting another indexed operation."""
+
+
+@dataclass(frozen=True, slots=True)
+class GraphView:
+    generation: int
+    nodes: tuple[EntityRecord, ...]
+    edges: tuple[Step, ...]
+    truncated: bool
+
+
 class MemoryEngine:
     """Ingest and retrieve through a caller-owned store."""
 
@@ -335,6 +347,50 @@ class MemoryEngine:
             self._apply_delta(generation, removed, ())
             return generation
 
+    @property
+    def dense_enabled(self) -> bool:
+        with self.store._mutex:
+            return self._provider is not None
+
+    def stats(self) -> StoreStats:
+        return self.store.stats()
+
+    def get_document(self, source_key: str) -> DocumentRecord:
+        self.store._validate_source(source_key, "")
+        return self.store.get_document(source_key)
+
+    def document_by_id(self, document_id: int) -> DocumentRecord:
+        with self.store._mutex:
+            return self.store._document_by_id(self.store._require_connection(), document_id)
+
+    def forget_by_id(self, document_id: int) -> int:
+        # Don't let another thread delete and recreate this key between lookup and delete.
+        with self.store._mutex:
+            return self.forget(self.document_by_id(document_id).source_key)
+
+    def get_graph(self, limit: int = 40) -> GraphView:
+        """First entity IDs and supported edges within them, not a ranked subgraph."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValidationError("graph limit must be 1..100")
+        with self.store._mutex:
+            generation = self._sync()
+            db = self.store._require_connection()
+            rows = db.execute(
+                "SELECT id, kind, canonical_name, normalized_name FROM entities ORDER BY id LIMIT ?",
+                (limit + 1,),
+            ).fetchall()
+            nodes = tuple(EntityRecord(*row) for row in rows[:limit])
+            graph = self._current_graph(generation)
+            edges = graph.sample_edges([node.id for node in nodes], limit + 1)
+            return GraphView(generation, nodes, edges[:limit], max(len(rows), len(edges)) > limit)
+
+    def _current_graph(self, generation: int) -> GraphSnapshot:
+        if self._graph is None or self._graph.generation != generation:
+            self._graph = self.store.graph_snapshot()
+        if self._graph.generation != generation:
+            raise StorageError("graph generation mismatch")
+        return self._graph
+
     def _chunk_ids(self, source_key: str) -> list[int]:
         rows = self.store._require_connection().execute(
             """SELECT c.id FROM documents d JOIN chunks c ON c.document_id=d.id
@@ -358,7 +414,7 @@ class MemoryEngine:
         """Under the shared lock, catch up on commits made outside this engine."""
         generation = self._committed_generation()
         if self._dirty:
-            raise StorageError("indexes dirty; call rebuild_indexes()")
+            raise DirtyIndexError("indexes dirty; call rebuild_indexes()")
         if self._provider is not None and self._provider.identity != self._model:
             raise ValidationError("embedding identity changed")
         if self._lexical.generation != generation or (
@@ -493,9 +549,7 @@ class MemoryEngine:
 
             graph = None
             if mode in ("dense_graph", "hybrid"):
-                if self._graph is None or self._graph.generation != generation:
-                    self._graph = self.store.graph_snapshot()
-                graph = self._graph
+                graph = self._current_graph(generation)
 
             @cache
             def source(chunk_id: int) -> Source:

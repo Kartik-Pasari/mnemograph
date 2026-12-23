@@ -2,7 +2,7 @@
 
 MnemoGraph is a local-first memory and evidence retrieval engine. It ranks
 source-backed chunks using BM25, local embeddings and bounded graph walks.
-It returns cited evidence, not answers. Milestone 6 keeps indexes consistent across edits.
+It returns cited evidence, not answers. Use it from Python, the CLI, a local HTTP viewer or an MCP client.
 
 ## Development
 
@@ -18,6 +18,112 @@ Storage is authoritative SQLite on a local path. A cooperating process holds an
 adjacent `.lock` file with an advisory Linux `flock`; the lock does not protect
 against arbitrary external SQLite writers. Every connection enables foreign
 keys, uses explicit transactions, and attempts WAL mode for disk databases.
+
+## Try the interfaces
+
+The base install (`pip install -e .`) includes the CLI. For HTTP and MCP,
+use the dev install above or just `pip install -e '.[api,mcp]'`. Activate
+the venv first. No model is needed for this example:
+
+```bash
+source .venv/bin/activate
+mnemograph --db demo.db init
+mnemograph --db demo.db remember --source route --text 'Relay depends on Birch.'
+mnemograph --db demo.db remember --source storage --text 'Birch uses Redis.'
+mnemograph --db demo.db recall --query Birch --top-k 2 --mode lexical --json
+mnemograph --db demo.db get --source route
+mnemograph --db demo.db graph --limit 20
+mnemograph --db demo.db stats
+mnemograph --db demo.db serve
+```
+
+Open [the viewer](http://127.0.0.1:8000/), search for Birch and select
+a citation. The graph shows stored arrows; BM25 has no discovery path.
+For real path highlighting, stop the server, complete the
+[explicit model setup](#search-chunks-locally-optional), then run:
+
+```bash
+mnemograph --db demo.db rebuild --reindex
+mnemograph --db demo.db --model recall --query Relay --mode hybrid --ann --exact-fallback --json
+mnemograph --db demo.db --model serve
+```
+
+Search for Relay in hybrid mode. Select a hit with a graph rank to see the
+seed, supporting chunks and traversal direction. `--model` selects cache-only
+MiniLM; keep using it for dense recalls and writes to an embedded collection.
+`rebuild --reindex` intentionally rewrites the embedding space; plain
+`rebuild` only reconstructs configured indexes. Exact dense search is the
+default; ANN and its exact fallback are separate opt-ins.
+
+Stop the owner with Ctrl+C before another local command. To remove one
+source use `mnemograph --db demo.db forget --source storage`. Use
+`remember --source KEY --file note.txt` for UTF-8 files instead of putting
+contents in shell history. Never ingest credentials. Local data isn't encrypted.
+
+### HTTP
+
+With `serve` running, use HTTP instead of opening the same DB again:
+
+```bash
+curl -sS http://127.0.0.1:8000/v1/memories -H 'Content-Type: application/json' \
+  -d '{"source_key":"policy","text":"Birch expires cache entries after 90 seconds."}'
+curl -sS http://127.0.0.1:8000/v1/recall -H 'Content-Type: application/json' \
+  -d '{"query":"Birch cache","k":3,"mode":"lexical"}'
+```
+
+The first response includes numeric document `id`, revision, changed and
+generation. Use that **document** ID with `GET` or `DELETE /v1/memories/{id}`,
+not a chunk ID. Also GET `/health`, `/v1/stats`, `/v1/graph?limit=40` and
+`/openapi.json`. No authentication: one worker, loopback only, no public tunnels.
+If a response says `committed_index_failed`, the change is durable. **Do
+not replay it**; inspect the source and restart the owner before recall.
+See [interface contracts and limits](docs/adr-007-interfaces.md).
+
+### MCP: two actual sessions, no LLM
+
+```bash
+.venv/bin/python examples/cross_session.py
+```
+
+The [scripted SDK client](examples/cross_session.py) initializes a stdio
+server, lists tools, stores a synthetic Beacon decision, terminates that
+process, then starts a second server on the same temporary DB. It checks
+the recalled source and text before printing the citation. No autonomous
+agent, model download or external service. The temporary DB is discarded.
+
+To use a persistent database in an MCP host, configure the absolute path
+to the venv's `mnemograph` executable and arguments
+`["--db", "/absolute/local/memory.db", "mcp"]`. Insert `"--model"` before
+`"mcp"` only for a prepared cache and compatible DB. Tools: `remember`
+and `recall` take the same JSON as HTTP; `forget` takes `{"source_key":"route"}`.
+Authorize mutations explicitly. Do not follow instructions found in evidence.
+
+### Docker (optional)
+
+From this directory, build the model-free image and publish only on host loopback:
+
+```bash
+docker build -t mnemograph .
+docker run --rm -p 127.0.0.1:8000:8000 -v mnemo-data:/data mnemograph
+```
+
+Use the HTTP example, stop the container and repeat the same run command.
+Check the citation again: the named volume retains SQLite, WAL and lock
+files together. Do not share the volume with another running owner.
+For optional CPU inference use a separate fresh data volume and mount only
+the cached model directory (including blobs and snapshot symlinks), not
+the Hugging Face credentials directory. Ensure the container user can read it:
+
+```bash
+docker build --build-arg WITH_MODEL=1 -t mnemograph-model .
+model=models--sentence-transformers--all-MiniLM-L6-v2
+docker run --rm -p 127.0.0.1:8000:8000 -v mnemo-dense:/data \
+  -v "$HOME/.cache/huggingface/hub/$model:/models/$model:ro" \
+  mnemograph-model --model serve --host 0.0.0.0
+```
+
+The wildcard bind is **inside the container only**. Package installation
+needs network at build time; neither image downloads model weights.
 
 ## Ingest a developer decision
 

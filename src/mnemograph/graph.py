@@ -216,6 +216,17 @@ class GraphSnapshot:
             for group in links.values():
                 group.sort(key=_link_order)
 
+    def sample_edges(self, nodes: list[int], limit: int) -> tuple[Step, ...]:
+        """Return only supported forward edges with both endpoints in the view."""
+        visible = set(nodes)
+        edges = (
+            e
+            for node in nodes
+            for e in islice(self._out.get(node, ()), limit)
+            if e.target in visible
+        )
+        return tuple(islice(edges, limit))
+
     def _index(self, direction: Direction) -> dict[int, list[Step]]:
         if direction == "outgoing":
             return self._out

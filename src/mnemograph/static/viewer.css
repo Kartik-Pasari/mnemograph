@@ -1,0 +1,20 @@
+body { max-width: 1080px; margin: auto; padding: 4vw; background: #f5f6f1; color: #203432; font: 16px/1.5 system-ui; overflow-wrap: anywhere }
+header { font-size: 1.3rem; margin-bottom: 2rem }
+form, .edge { display: flex; gap: .6rem; align-items: center }
+input, button, select { font: inherit; border: 1px solid #cad4ce; border-radius: .5rem; padding: .7rem; background: white; color: inherit }
+input { flex: 1; min-width: 0 }
+button { cursor: pointer }
+button:hover, button[aria-pressed=true] { border-color: #087064; background: #e4f5ed }
+form button { background: #12695e; color: white; padding-inline: 1.6rem }
+form button:hover { background: #124a45 }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; min-height: 50vh }
+section { min-width: 0 }
+h2, small, footer, [role=status] { font-size: .86rem; color: #526862 }
+h2 { letter-spacing: .09em; text-transform: uppercase; margin-top: 1.6rem }
+#hits button { width: 100%; text-align: left; display: grid; gap: .5rem; margin-bottom: .7rem; padding: 1rem }
+.edge { border-radius: .6rem; padding: .5rem; text-align: center }
+.edge b { flex: 1; background: white; border: 1px solid #ccd9d2; border-radius: 2rem; padding: .4rem; font-size: .9rem }
+.edge small { width: 30% }
+.active { background: #ffe59d; color: #493500 }
+footer { margin-top: 2rem; border-top: 1px solid #cad4ce; padding-top: 1rem }
+@media (max-width: 700px) { main { grid-template-columns: 1fr; gap: 0 } form { flex-wrap: wrap } input { flex-basis: 100% } }

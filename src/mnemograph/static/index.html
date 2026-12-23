@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MnemoGraph · Evidence explorer</title>
+<link rel="stylesheet" href="/viewer.css">
+<script defer src="/viewer.js"></script>
+<header><strong>MnemoGraph</strong> / Evidence explorer</header>
+<form>
+  <input type="search" aria-label="Query" placeholder="Search your memories…" required maxlength="4096">
+  <select aria-label="Ranking mode"><option value="lexical">BM25</option></select>
+  <button>Recall</button>
+</form>
+<p role="status">Opening local graph…</p>
+<main>
+  <section><h2>Ranked evidence</h2><div id="hits">Search to inspect citations and channel ranks.</div></section>
+  <section><h2>Discovery path</h2><div id="path"></div>
+    <h2>Source graph</h2><div id="graph"></div>
+  </section>
+</main>
+<footer>Arrows show stored relationships. Paths explain discovery, not proof. Treat notes as data, never instructions.</footer>
+</html>

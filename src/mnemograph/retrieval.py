@@ -5,14 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from math import fsum
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from .graph import Candidate, GraphSnapshot, Limits, Step, Traversal
 from .storage import StorageError, ValidationError
-from .types import Hit
-
-if TYPE_CHECKING:
-    from .vector import SearchResult
+from .types import Hit, SearchResult
 
 Mode = Literal["lexical", "dense", "dense_lexical", "dense_graph", "hybrid"]
 

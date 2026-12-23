@@ -14,7 +14,7 @@ from numpy.typing import ArrayLike
 
 from .embeddings import Vector, normalize
 from .storage import ValidationError
-from .types import Hit
+from .types import Hit, SearchResult
 
 
 def _bound(name: str, value: int, maximum: int, minimum: int = 1) -> None:
@@ -40,20 +40,6 @@ class LSHConfig:
         _bound("max_probes", self.max_probes, 4096)
         _bound("max_scans", self.max_scans, 1_000_000)
         _bound("max_candidates", self.max_candidates, 1_000_000)
-
-
-@dataclass(frozen=True, slots=True)
-class SearchResult:
-    hits: tuple[Hit, ...]
-    generation: int | None
-    method: str
-    candidate_count: int
-    unique_seen: int
-    probes: int = 0
-    scanned: int = 0
-    truncated: tuple[str, ...] = ()
-    fallback: bool = False
-    shortfall: int = 0
 
 
 def _offer(heap: list[tuple[float, int]], limit: int, score: float, chunk_id: int) -> None:

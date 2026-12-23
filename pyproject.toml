@@ -12,10 +12,20 @@ license = {text = "UNLICENSED"}
 authors = [{name = "MnemoGraph contributors"}]
 dependencies = []
 
+[project.scripts]
+mnemograph = "mnemograph.cli:main"
+
+[tool.setuptools.package-data]
+mnemograph = ["static/*"]
+
 [project.optional-dependencies]
+api = ["fastapi==0.168.4", "uvicorn==0.58.0", "pydantic==2.14.4"]
+mcp = ["mcp==1.30.0", "pydantic==2.14.4"]
 vector = ["numpy==2.2.6"]
 model = ["numpy==2.2.6", "sentence-transformers==5.1.2", "transformers==4.57.3"]
 dev = [
+  "mnemograph[api,mcp]",
+  "httpx2==2.18.1",
   "numpy==2.2.6",
   "ruff==0.17.8",
   "pytest>=8.0,<9.0",
