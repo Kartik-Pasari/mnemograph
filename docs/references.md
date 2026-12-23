@@ -33,3 +33,7 @@ Conceptual context, not sources of code, fixtures or performance claims:
 - Cormack, Clarke and Buettcher, [Reciprocal Rank Fusion](https://doi.org/10.1145/1571941.1572114):
   combine rank positions rather than comparing unlike score scales. The seed
   pass and final channel assembly are separate in MnemoGraph.
+- SQLite [total changes](https://www.sqlite.org/c3ref/total_changes.html) and
+  [triggers](https://www.sqlite.org/lang_createtrigger.html): transaction-local
+  change detection and source-backed cleanup. The committed generation is
+  persisted separately, not inferred from a connection counter on restart.

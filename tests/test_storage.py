@@ -24,7 +24,7 @@ def chunks_for(text: str) -> tuple[ChunkInput, ...]:
 
 def test_creates_schema_with_foreign_keys_and_expected_indexes(store):
     assert store._connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 3
     tables = {
         row[0]
         for row in store._connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")

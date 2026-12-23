@@ -259,7 +259,7 @@ def test_upgrade_existing_v1_preserves_data_and_generation(tmp_path):
     )
     db.close()
     with SQLiteMemoryStore(DatabaseConfig(path)) as store:
-        assert store.stats().generation == 7 and store.stats().schema_version == 2
+        assert store.stats().generation == 7 and store.stats().schema_version == 3
         assert store.graph_snapshot().entities == {31}
         MemoryEngine(store).remember("a", TEXT)
         assert store.stats().generation == 8

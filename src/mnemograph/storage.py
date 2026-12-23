@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .embeddings import EmbeddingProvider
+    from .embeddings import EmbeddingProvider, ModelIdentity
     from .ingestion import PreparedFacts
 
 from .config import DatabaseConfig
@@ -30,7 +30,7 @@ from .types import (
     StoreStats,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class StorageError(Exception):
@@ -173,6 +173,20 @@ END;
 """
 
 
+# A low-level evidence row need not mention either endpoint. Its deletion can
+# remove the last reference long after the last mention trigger has fired.
+LIFECYCLE_SQL = """
+CREATE TRIGGER prune_endpoints AFTER DELETE ON relations WHEN OLD.managed=1 BEGIN
+    DELETE FROM entities
+        WHERE id IN (OLD.source_entity_id, OLD.target_entity_id) AND context_key IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mentions WHERE entity_id=entities.id)
+        AND NOT EXISTS (SELECT 1 FROM aliases WHERE entity_id=entities.id)
+        AND NOT EXISTS (SELECT 1 FROM relations WHERE source_entity_id=entities.id)
+        AND NOT EXISTS (SELECT 1 FROM relations WHERE target_entity_id=entities.id);
+END;
+"""
+
+
 class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     """One cooperating process's synchronous owner for a local SQLite file."""
 
@@ -251,9 +265,9 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         if current == SCHEMA_VERSION:
             return
         # executescript commits any prior transaction, so BEGIN inside the script.
-        base = SCHEMA_SQL if current == 0 else ""
+        migrations = (SCHEMA_SQL, INGESTION_SQL, LIFECYCLE_SQL)
         try:
-            connection.executescript("BEGIN IMMEDIATE;\n" + base + INGESTION_SQL)
+            connection.executescript("BEGIN IMMEDIATE;\n" + "".join(migrations[current:]))
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
@@ -274,9 +288,15 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         connection = self._require_connection()
+        if connection.in_transaction:
+            raise StorageError("cannot nest a write transaction")
+        before = connection.total_changes
         try:
             connection.execute("BEGIN IMMEDIATE")
             yield connection
+            # One stamp for all changes, including trigger and low-level writes.
+            if connection.total_changes != before:
+                self._bump_generation(connection)
             connection.execute("COMMIT")
         except sqlite3.OperationalError as exc:
             if connection.in_transaction:
@@ -380,7 +400,10 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 from .embeddings import encode
 
                 model = provider.identity
+                baseline = self._generation(connection)
                 rows = encode(provider, [chunk.text for chunk in chunks])
+                if self._generation(connection) != baseline:
+                    raise StorageError("generation changed during encoding")
                 blobs = [row.astype("<f4", copy=False).tobytes() for row in rows]
             elif connection.execute("SELECT 1 FROM meta WHERE key='embedding_identity'").fetchone():
                 raise ValidationError("this store requires its embedding provider")
@@ -420,8 +443,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                             for chunk, blob in zip(document.chunks, blobs, strict=True)
                         ),
                     )
-                generation = self._bump_generation(connection)
-                return RememberResult(document, True, generation)
+            return RememberResult(document, True, self._generation(connection))
 
     def _insert_chunks(
         self, connection: sqlite3.Connection, document_id: int, chunks: Sequence[ChunkInput]
@@ -502,7 +524,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 )
                 if cursor.rowcount == 0:
                     raise DocumentNotFoundError(source_key)
-                return self._bump_generation(connection)
+            return self._generation(connection)
 
     def create_entity(self, kind: str, canonical_name: str, normalized_name: str) -> EntityRecord:
         if not kind or not canonical_name or not normalized_name:
@@ -514,7 +536,6 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     "INSERT INTO entities(kind, canonical_name, normalized_name) VALUES (?, ?, ?)",
                     (kind, canonical_name, normalized_name),
                 )
-                self._bump_generation(connection)
                 return EntityRecord(int(cursor.lastrowid), kind, canonical_name, normalized_name)
 
     def create_relation(self, source_entity_id: int, predicate: str, target_entity_id: int) -> int:
@@ -534,7 +555,6 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     raise ValidationError(
                         "relation violates foreign key or uniqueness constraint"
                     ) from exc
-                self._bump_generation(connection)
                 return int(cursor.lastrowid)
 
     def add_relation_evidence(self, relation_id: int, chunk_id: int, confidence: float) -> int:
@@ -550,7 +570,6 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValidationError("duplicate or missing relation/chunk") from exc
-            self._bump_generation(connection)
             return int(cursor.lastrowid)
 
     def graph_snapshot(self) -> GraphSnapshot:
@@ -589,7 +608,6 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     raise ValidationError(
                         "mention violates foreign key or uniqueness constraint"
                     ) from exc
-                self._bump_generation(connection)
                 return int(cursor.lastrowid)
 
     def _check_model(self, key: str, dimension: int, *, require_complete: bool = False) -> None:
@@ -632,6 +650,46 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             "INSERT OR IGNORE INTO meta VALUES ('embedding_identity', ?)", (f"{dimension}:{key}",)
         )
 
+    def _reindex_embeddings(self, provider: EmbeddingProvider, model: ModelIdentity) -> int:
+        """Caller holds the lock. Stage every blob before replacing any persisted row."""
+        from .embeddings import encode
+
+        db = self._require_connection()
+        baseline = self._generation(db)
+        bound = db.execute("SELECT value FROM meta WHERE key='embedding_identity'").fetchone()
+        changed = not bound or bound[0] != f"{model.dimension}:{model.key}"
+        chunks = db.execute(
+            """SELECT c.id, c.text, e.model_identity, e.dimension, e.vector_blob
+               FROM chunks c LEFT JOIN embeddings e ON e.chunk_id=c.id ORDER BY c.id"""
+        )
+        staged: list[tuple[int, bytes]] = []
+        while batch := chunks.fetchmany(32):
+            vectors = encode(provider, [row["text"] for row in batch])
+            if provider.identity != model or self._generation(db) != baseline:
+                raise StorageError("model or generation changed during reindex")
+            for row, vector in zip(batch, vectors, strict=True):
+                blob = vector.astype("<f4", copy=False).tobytes()
+                staged.append((row["id"], blob))
+                if (row["model_identity"], row["dimension"], row["vector_blob"]) != (
+                    model.key,
+                    model.dimension,
+                    blob,
+                ):
+                    changed = True
+        if not changed:
+            return baseline
+
+        with self._transaction():
+            db.execute("DELETE FROM embeddings")
+            db.execute("DELETE FROM meta WHERE key='embedding_identity'")
+            self._bind_model(model.key, model.dimension)
+            db.executemany(
+                """INSERT INTO embeddings(chunk_id, vector_blob, model_identity, dimension)
+                   VALUES (?, ?, ?, ?)""",
+                ((chunk, blob, model.key, model.dimension) for chunk, blob in staged),
+            )
+        return self._generation(db)
+
     def put_embedding(self, embedding: EmbeddingRecord) -> None:
         values = tuple(float(value) for value in embedding.values)
         if embedding.dimension != len(values) or embedding.dimension <= 0:
@@ -661,7 +719,6 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     "(chunk_id, model_identity, dimension, vector_blob) VALUES (?, ?, ?, ?)",
                     (embedding.chunk_id, embedding.model_identity, embedding.dimension, blob),
                 )
-                self._bump_generation(connection)
 
     def get_embedding(self, chunk_id: int) -> EmbeddingRecord:
         with self._mutex:

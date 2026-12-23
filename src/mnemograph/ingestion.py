@@ -259,6 +259,16 @@ def prepare(
 DEFAULT_LIMITS = Limits()
 
 
+class CommittedIndexError(StorageError):
+    """SQLite committed; the engine cannot serve reads until rebuilt."""
+
+    def __init__(self, generation: int):
+        self.generation = generation
+        super().__init__(
+            f"generation {generation} committed; indexes dirty, call rebuild_indexes()"
+        )
+
+
 class MemoryEngine:
     """Ingest and retrieve through a caller-owned store."""
 
@@ -274,13 +284,12 @@ class MemoryEngine:
         self.store = store
         self._provider = provider
         self._lsh = lsh
+        self._model = provider.identity if provider is not None else None
         self._index: VectorIndex | None = None
-        self._lexical: LexicalIndex | None = None
+        self._lexical: LexicalIndex
         self._graph: GraphSnapshot | None = None
-        if provider is not None:
-            self._model = provider.identity
-            with store._mutex:
-                self._snapshot()
+        with store._mutex:
+            self._rebuild(self._committed_generation())
         self.chunking = chunking
         self.extractor = RuleExtractor() if extractor is None else extractor
 
@@ -307,43 +316,148 @@ class MemoryEngine:
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         identity = f"{mode}:ingest-v1:" + hashlib.sha256(canonical.encode()).hexdigest()
         with self.store._mutex:
-            self._check_provider()
-            return self.store._remember(
+            self._sync()
+            removed = self._chunk_ids(source_key)
+            result = self.store._remember(
                 source_key, text, chunks, identity, prepared, self._provider
             )
+            if result.changed:
+                self._apply_delta(result.generation, removed, result.document.chunks)
+            return result
 
-    def _check_provider(self) -> None:
-        if self._provider is not None and self._provider.identity != self._model:
-            raise ValidationError("embedding identity changed")
+    def forget(self, source_key: str) -> int:
+        """Delete one source and return the committed generation; missing keys raise."""
+        self.store._validate_source(source_key, "")
+        with self.store._mutex:
+            self._sync()
+            removed = self._chunk_ids(source_key)
+            generation = self.store.delete_document(source_key)
+            self._apply_delta(generation, removed, ())
+            return generation
 
-    def _snapshot(self) -> VectorIndex:
-        """Under the owner lock, publish only a complete committed generation."""
-        from .vector import LSHConfig, VectorIndex
+    def _chunk_ids(self, source_key: str) -> list[int]:
+        rows = self.store._require_connection().execute(
+            """SELECT c.id FROM documents d JOIN chunks c ON c.document_id=d.id
+               WHERE d.source_key=?""",
+            (source_key,),
+        )
+        return [row[0] for row in rows]
 
+    def _committed_generation(self) -> int:
         db = self.store._require_connection()
         if db.in_transaction:
-            raise StorageError("cannot search uncommitted vectors")
-        generation = self.store._generation(db)
-        if self._index is None or self._index.generation != generation:
+            raise StorageError("cannot index or search uncommitted data")
+        return self.store._generation(db)
+
+    @property
+    def indexes_dirty(self) -> bool:
+        with self.store._mutex:
+            return self._dirty
+
+    def _sync(self) -> int:
+        """Under the shared lock, catch up on commits made outside this engine."""
+        generation = self._committed_generation()
+        if self._dirty:
+            raise StorageError("indexes dirty; call rebuild_indexes()")
+        if self._provider is not None and self._provider.identity != self._model:
+            raise ValidationError("embedding identity changed")
+        if self._lexical.generation != generation or (
+            self._index is not None and self._index.generation != generation
+        ):
+            self._rebuild(generation)
+        return generation
+
+    def _rebuild(self, generation: int, *, include_graph: bool = False) -> None:
+        """Construct independent replacements from SQLite, never from existing caches."""
+        db = self.store._require_connection()
+        lexical = LexicalIndex()
+        for chunk_id, text in db.execute("SELECT id, text FROM chunks ORDER BY id"):
+            lexical.insert(chunk_id, text)
+        lexical.generation = generation
+        index = None
+        if self._model is not None:
+            from .vector import LSHConfig, VectorIndex
+
             index = VectorIndex(self._model.dimension, self._lsh or LSHConfig())
             for record in self.store._embedding_rows(self._model.key, self._model.dimension):
                 index.insert(record.chunk_id, record.values)
             index.generation = generation
-            self._index = index
-        return self._index
+        graph = self.store.graph_snapshot() if include_graph else None
+        if graph is not None and graph.generation != generation:
+            raise StorageError("graph generation mismatch")
+        if self._committed_generation() != generation:
+            raise StorageError("generation changed during rebuild")
+        self._lexical, self._index, self._graph = lexical, index, graph
+        self._dirty = False
+
+    def rebuild_indexes(self) -> int:
+        """Repair derived state without changing persisted data or invoking inference."""
+        with self.store._mutex:
+            generation = self._committed_generation()
+            self._dirty = True
+            self._rebuild(generation, include_graph=True)
+            return generation
+
+    def _apply_delta(
+        self, generation: int, removed: list[int], added: tuple[ChunkRecord, ...]
+    ) -> None:
+        # The lock excludes other threads; the dirty gate excludes reentrant reads.
+        self._dirty = True
+        self._graph = None
+        try:
+            if self._lexical.generation != generation - 1 or (
+                self._index is not None and self._index.generation != generation - 1
+            ):
+                raise StorageError("delta does not follow the indexed generation")
+            for chunk_id in removed:
+                self._lexical.delete(chunk_id)
+                if self._index is not None:
+                    self._index.delete(chunk_id)
+            for chunk in added:
+                self._lexical.insert(chunk.id, chunk.text)
+                if self._index is not None:
+                    record = self.store.get_embedding(chunk.id)
+                    if self._model is None or record.model_identity != self._model.key:
+                        raise StorageError("stored embedding model mismatch")
+                    self._index.insert(chunk.id, record.values)
+            if self._committed_generation() != generation:
+                raise StorageError("generation changed during refresh")
+            self._lexical.generation = generation
+            if self._index is not None:
+                self._index.generation = generation
+            self._dirty = False
+        except Exception as exc:
+            raise CommittedIndexError(generation) from exc
+
+    def reindex_embeddings(self, provider: EmbeddingProvider) -> int:
+        """Explicitly replace the entire vector space, including the store binding."""
+        with self.store._mutex:
+            baseline = self._committed_generation()
+            model = provider.identity
+            generation = self.store._reindex_embeddings(provider, model)
+            self._dirty = True
+            self._provider, self._model = provider, model
+            try:
+                self._rebuild(generation)
+            except Exception as exc:
+                if generation == baseline:  # identical rows, no SQL commit
+                    raise
+                raise CommittedIndexError(generation) from exc
+            return generation
 
     def search_dense(
         self, query: str, k: int = 5, *, use_ann: bool = False, exact_fallback: bool = False
     ) -> SearchResult:
-        if self._provider is None:
-            raise ValidationError("dense search requires an explicit embedding provider")
-        from .embeddings import encode
-
         with self.store._mutex:
-            self._check_provider()
-            index = self._snapshot()
+            generation = self._sync()
+            if self._provider is None or self._index is None:
+                raise ValidationError("dense search requires an explicit embedding provider")
+            from .embeddings import encode
+
             vector = encode(self._provider, [query])[0]
-            return index.search(vector, k, use_ann=use_ann, exact_fallback=exact_fallback)
+            if self._committed_generation() != generation:
+                raise StorageError("generation changed during encoding")
+            return self._index.search(vector, k, use_ann=use_ann, exact_fallback=exact_fallback)
 
     def recall(
         self,
@@ -363,9 +477,7 @@ class MemoryEngine:
             raise ValidationError("recall allows at most 16 hops and 1024 seeds")
         with self.store._mutex:
             db = self.store._require_connection()
-            if db.in_transaction:
-                raise StorageError("cannot recall uncommitted data")
-            generation = self.store._generation(db)
+            generation = self._sync()
             dense = None
             if mode != "lexical":
                 dense = self.search_dense(
@@ -377,12 +489,6 @@ class MemoryEngine:
 
             lexical = ()
             if mode in ("lexical", "dense_lexical", "hybrid"):
-                if self._lexical is None or self._lexical.generation != generation:
-                    index = LexicalIndex()
-                    for chunk_id, text in db.execute("SELECT id, text FROM chunks ORDER BY id"):
-                        index.insert(chunk_id, text)
-                    index.generation = generation
-                    self._lexical = index
                 lexical = self._lexical.search(query, window)
 
             graph = None

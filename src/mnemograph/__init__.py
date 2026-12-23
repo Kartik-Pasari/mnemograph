@@ -2,7 +2,7 @@
 
 from .config import DatabaseConfig
 from .extraction import Assertions, Mention, Relation, RuleExtractor
-from .ingestion import ChunkConfig, MemoryEngine, chunk_text
+from .ingestion import ChunkConfig, CommittedIndexError, MemoryEngine, chunk_text
 from .retrieval import Evidence, RecallResult
 from .storage import (
     DatabaseBusyError,
@@ -30,6 +30,7 @@ __all__ = [
     "ChunkConfig",
     "ChunkInput",
     "ChunkRecord",
+    "CommittedIndexError",
     "DatabaseBusyError",
     "DatabaseClosedError",
     "DatabaseConfig",

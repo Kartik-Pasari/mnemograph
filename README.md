@@ -2,7 +2,7 @@
 
 MnemoGraph is a local-first memory and evidence retrieval engine. It ranks
 source-backed chunks using BM25, local embeddings and bounded graph walks.
-Milestone 5 combines these rankings and returns cited evidence, not answers.
+It returns cited evidence, not answers. Milestone 6 keeps indexes consistent across edits.
 
 ## Development
 
@@ -182,3 +182,30 @@ Reproduce with the cached model:
 ```bash
 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python bench/hybrid_smoke.py
 ```
+
+## Replace, forget and recover
+
+Call `engine.remember(key, new_text)` to replace a source atomically.
+An identical retry is a no-op. `engine.forget(key)` returns the committed
+generation or raises `DocumentNotFoundError` for a missing source. Other
+sources supporting the same relation survive. Deletion is not secure erasure.
+
+If a write raises `CommittedIndexError`, SQLite **already committed** at
+`error.generation`. Check `engine.indexes_dirty` and call
+`engine.rebuild_indexes()` before using that engine again. This reconstructs
+from SQLite without model inference. Reopening also rebuilds from disk.
+
+To populate an existing graph-only store or intentionally switch models,
+use the [cached model setup](#search-chunks-locally-optional) and, inside
+the open store context:
+
+```python
+from mnemograph.embeddings import MiniLM
+
+engine = MemoryEngine(store)  # no old provider needed
+generation = engine.reindex_embeddings(MiniLM())
+```
+
+This encodes **all** active chunks under the shared lock before atomically
+swapping embeddings. Reopen other dense engines with the matching provider.
+See [lifecycle and failure handling](docs/adr-006-lifecycle.md).
