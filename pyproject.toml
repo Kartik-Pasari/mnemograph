@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mnemograph"
 version = "0.1.0"
-description = "Local-first transactional graph memory storage foundation"
+description = "Local-first graph memory and hybrid evidence retrieval engine for AI agents"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "UNLICENSED"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{name = "MnemoGraph contributors"}]
 dependencies = []
 
@@ -41,4 +42,3 @@ addopts = ["-q"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-

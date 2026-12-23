@@ -6,6 +6,13 @@ Several engines may share **one** store and its RLock, not competing
 connections. The adjacent advisory file lock only coordinates cooperating
 owners. Arbitrary SQL writers bypass this protocol.
 
+At open, resolve the path once for SQLite, WAL and the lock, except for
+`:memory:`. A symlink and its target therefore contend for the same lock.
+Hard links have no unique canonical path. Reject existing files with multiple
+links rather than risk two sets of journal files. This check assumes a trusted
+local directory: it does not prevent concurrent relinking, lock removal,
+file replacement or access through unrelated mount namespaces.
+
 ## A replacement, step by step
 
 1. Prepare and validate the source as in [M3](adr-003-ingestion.md).
@@ -15,7 +22,9 @@ owners. Arbitrary SQL writers bypass this protocol.
    No missed-delta log or engine registry. A provider-bound engine must still
    match the model; use a providerless engine for independent lexical access.
 2. Read the source's old chunk IDs. A canonical duplicate returns its original
-   IDs and generation without encoding or touching the indexes. Otherwise encode
+   IDs and generation without encoding or touching the indexes. The low-level
+   store also validates literal source slices and compares the ordered chunk
+   definitions, including offsets, before accepting a retry. Otherwise encode
    before BEGIN. Check generation again after inference: a callback can
    re-enter an RLock even though other threads cannot enter.
 3. Replace rows in one transaction. Preserve document ID, increment revision,
@@ -42,6 +51,24 @@ Example: sources A and B support Relay → Cache at 0.8 and 0.3. Replacing A
 with unrelated text retires only A's IDs. The next graph query sees the same
 edge at 0.3 citing B. Forgetting B drops the managed edge and any now-unused
 endpoints. Deletion is logical, not secure erasure of disk pages or old results.
+
+## Managed names after deletion (schema v4)
+
+Removing the last alias with the exact displayed spelling promotes the oldest
+remaining alias by ID, including its normalized key. This happens inside the
+delete or replacement transaction, before resolving new facts. A case variant
+can preserve identity but not the deleted display spelling. Surviving edges,
+entity IDs and historical resolution decisions do not change. A managed
+endpoint kept alive only by manual support is displayed as `[unnamed]` with
+an empty lookup key; manually created entities are not relabeled.
+
+The new spelling becomes the sole canonical fuzzy anchor, subject to the
+usual uniqueness checks. Names can therefore drift across successive removals;
+use explicit contexts for distinct services. The alias spelling index supports
+the literal check, and the entity index orders aliases by row ID within each
+entity. Opening a v2/v3 database repairs previously unsupported names in the
+migration transaction and advances generation once if any names changed.
+Older binaries reject v4. Back up existing databases before upgrading.
 
 ## Graph and recovery
 

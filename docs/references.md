@@ -42,5 +42,19 @@ Conceptual context, not sources of code, fixtures or performance claims:
   initialized real SDK sessions, listed tools and called them over pipes.
 - [FastAPI response models](https://fastapi.tiangolo.com/tutorial/response-model/),
   [custom request classes](https://fastapi.tiangolo.com/how-to/custom-request-and-route/)
-  and [Uvicorn settings](https://www.uvicorn.org/settings/): typed synchronous
+  and [Uvicorn settings](https://uvicorn.dev/settings/): typed synchronous
   routes, bounded JSON bodies and a single local process.
+- [Engrava](https://github.com/sovantica/engrava) and
+  [LightRAG](https://arxiv.org/abs/2410.05779): conceptual comparisons for
+  embedded memory and graph-assisted retrieval. No imported implementation
+  or performance figures.
+- Yang et al., [HotpotQA: A Dataset for Diverse, Explainable Multi-hop Question Answering](https://aclanthology.org/D18-1259/)
+  (EMNLP 2018). [Project and license](https://hotpotqa.github.io/),
+  [distractor validation mirror](https://huggingface.co/datasets/hotpotqa/hotpot_qa).
+  HotpotQA and its processed Wikipedia material are distributed under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  The evaluation selects questions, prefixes sentences with titles and
+  remaps supporting annotations to numeric paragraph/sentence positions.
+  No article text, questions, answers or weights are bundled. The remapped
+  HotpotQA annotations in [these results](../bench/results/distractor.json)
+  retain CC BY-SA 4.0; this does not license the project code.

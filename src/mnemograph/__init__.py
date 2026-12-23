@@ -1,4 +1,4 @@
-"""MnemoGraph's local-first memory storage foundation."""
+"""Local-first graph memory and hybrid evidence retrieval for AI agents."""
 
 from .config import DatabaseConfig
 from .extraction import Assertions, Mention, Relation, RuleExtractor

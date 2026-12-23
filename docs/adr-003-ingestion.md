@@ -15,7 +15,8 @@ same validation. No model, remote call or fallback on extraction failure.
   128 characters. A 4,096-character hard boundary resets overlap. Whitespace
   outside windows is omitted; every chunk equals raw_text[start:end].
   These are Python character indices, not byte, grapheme or model token counts.
-  Nothing is silently truncated. Model-specific subword limits are not checked.
+  Chunking does not enforce subword limits. The [encoder](adr-004-vectors.md)
+  rejects over-limit inputs rather than silently truncating them.
 - Rules recognize "# Relay" and "Title: Relay" headings or capitalized names
   around uses, works on, depends on, authored by, located in. Spaces in these
   predicates become underscores. Names contain one to four words; each must
@@ -55,7 +56,8 @@ alias, never rewrites all references to an existing entity.
    Compare only canonical names with unique surviving alias support and the
    same nonletter sequence. Thus MigrationWorker1 and MigrationWorker2 stay
    distinct despite high similarity. Learned typos support exact lookup but
-   cannot form a chain of increasingly distant fuzzy matches.
+   cannot become additional fuzzy anchors. If the original spelling loses
+   support, [schema v4](adr-006-lifecycle.md) promotes a surviving alias.
 3. For prefixes of lengths i and j, D(i,0)=i and D(0,j)=j. Take the minimum
    of D(i-1,j)+1 (delete), D(i,j-1)+1 (insert), D(i-1,j-1)+[aᵢ ≠ bⱼ]
    (substitute or match). Keep only previous and current rows, shorter name
@@ -94,7 +96,7 @@ chunk keep maximum confidence per mention surface/entity and per triple, with
 the winning quote offsets. Different sources keep different supporting chunks.
 
 A statement or COMMIT failure rolls back the transaction. Tests inject both
-an error after evidence insertion and a deferred foreign key failure. There
-is no live derived cache: request a fresh graph snapshot after a change.
+an error after evidence insertion and a deferred foreign key failure. See
+[lifecycle](adr-006-lifecycle.md) for current cache invalidation and rebuilds.
 See [ingestion tests](../tests/test_ingestion.py) and
 [resolver tests](../tests/test_entities.py).

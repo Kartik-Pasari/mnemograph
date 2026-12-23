@@ -9,6 +9,7 @@ import struct
 import threading
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -30,7 +31,7 @@ from .types import (
     StoreStats,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class StorageError(Exception):
@@ -187,11 +188,38 @@ END;
 """
 
 
+# Keep a supported literal spelling, not just a matching normalized key.
+# Manual evidence can keep endpoints alive after *all* aliases disappear.
+REFRESH_NAME_SQL = """
+UPDATE entities SET
+    canonical_name = COALESCE((SELECT display_alias FROM aliases
+        WHERE entity_id=entities.id ORDER BY id LIMIT 1), '[unnamed]'),
+    normalized_name = COALESCE((SELECT normalized_alias FROM aliases
+        WHERE entity_id=entities.id ORDER BY id LIMIT 1), '')
+WHERE context_key IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM aliases WHERE entity_id=entities.id AND display_alias=entities.canonical_name
+)
+"""
+
+NAME_SUPPORT_SQL = f"""
+CREATE INDEX idx_alias_spelling ON aliases(entity_id, display_alias);
+CREATE TRIGGER refresh_name AFTER DELETE ON aliases BEGIN
+    {REFRESH_NAME_SQL} AND id=OLD.entity_id AND canonical_name=OLD.display_alias;
+END;
+"""
+
+
 class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     """One cooperating process's synchronous owner for a local SQLite file."""
 
     def __init__(self, config: DatabaseConfig):
-        self.config = config
+        # Resolve at open, not when the caller first constructs the configuration.
+        # SQLite sidecars and the cooperating lock must share one pathname.
+        self.config = (
+            config
+            if config.path == Path(":memory:")
+            else replace(config, path=config.path.resolve())
+        )
         self._mutex = threading.RLock()
         self._connection: sqlite3.Connection | None = None
         self._lock_file = None
@@ -199,7 +227,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         self._acquire_process_lock()
         try:
             self._open()
-        except Exception:
+        except BaseException:
             self._release_process_lock()
             raise
 
@@ -207,6 +235,13 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         if self.config.path == Path(":memory:"):
             return
         self.config.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            links = self.config.path.stat().st_nlink
+        except FileNotFoundError:
+            pass  # SQLite will create the file under the adjacent lock.
+        else:
+            if links > 1:
+                raise DatabaseLockError("hard-linked databases are unsupported")
         lock_path = Path(str(self.config.path) + ".lock")
         self._lock_file = lock_path.open("a+")
         try:
@@ -236,24 +271,25 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             isolation_level=None,
             check_same_thread=False,
         )
+        self._connection = connection
+        try:
+            self._configure(connection)
+            self._migrate()
+        except BaseException:
+            self._connection = None
+            connection.close()
+            raise
+
+    def _configure(self, connection: sqlite3.Connection) -> None:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
-            connection.close()
             raise StorageError("SQLite foreign_keys could not be enabled")
-        if path != ":memory:":
+        if self.config.path != Path(":memory:"):
             mode = connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
             if mode not in {"wal", "memory"}:
-                connection.close()
                 raise StorageError(f"unsupported SQLite journal mode: {mode}")
         connection.execute(f"PRAGMA busy_timeout = {self.config.busy_timeout_ms}")
-        self._connection = connection
-        try:
-            self._migrate()
-        except Exception:
-            connection.close()
-            self._connection = None
-            raise
 
     def _migrate(self) -> None:
         connection = self._require_connection()
@@ -265,7 +301,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         if current == SCHEMA_VERSION:
             return
         # executescript commits any prior transaction, so BEGIN inside the script.
-        migrations = (SCHEMA_SQL, INGESTION_SQL, LIFECYCLE_SQL)
+        migrations = (SCHEMA_SQL, INGESTION_SQL, LIFECYCLE_SQL, NAME_SUPPORT_SQL)
         try:
             connection.executescript("BEGIN IMMEDIATE;\n" + "".join(migrations[current:]))
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -274,6 +310,9 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 (str(SCHEMA_VERSION),),
             )
             connection.execute("INSERT OR IGNORE INTO meta VALUES ('data_generation', '0')")
+            # A v2/v3 store can already have stale names from earlier deletes.
+            if current in (2, 3) and connection.execute(REFRESH_NAME_SQL).rowcount:
+                self._bump_generation(connection)
             connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
@@ -330,18 +369,19 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             raise ValidationError("extractor_identity must be non-empty")
         if len(chunks) > self.config.max_chunks_per_document:
             raise ValidationError("too many chunks")
-        ordinals = [chunk.ordinal for chunk in chunks]
-        if ordinals != list(range(len(chunks))):
-            raise ValidationError("chunks must have contiguous ordinals starting at zero")
-        for chunk in chunks:
+        for ordinal, chunk in enumerate(chunks):
+            if type(chunk.ordinal) is not int or chunk.ordinal != ordinal:
+                raise ValidationError("chunks must have contiguous ordinals starting at zero")
             if (
                 not isinstance(chunk.text, str)
+                or type(chunk.start_offset) is not int
+                or type(chunk.end_offset) is not int
                 or chunk.start_offset < 0
                 or chunk.end_offset < chunk.start_offset
+                or chunk.end_offset > len(raw_text)
+                or chunk.text != raw_text[chunk.start_offset : chunk.end_offset]
             ):
-                raise ValidationError("invalid chunk offsets or text")
-            if chunk.end_offset > len(raw_text):
-                raise ValidationError("chunk end_offset exceeds raw_text length")
+                raise ValidationError("chunk must match its source span")
 
     def _generation(self, connection: sqlite3.Connection) -> int:
         row = connection.execute("SELECT value FROM meta WHERE key = 'data_generation'").fetchone()
@@ -389,11 +429,13 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 and existing["content_sha256"] == digest
                 and existing["extractor_identity"] == extractor_identity
             ):
-                return RememberResult(
-                    self._document_from_row(connection, existing),
-                    False,
-                    self._generation(connection),
+                saved = self._document_from_row(connection, existing)
+                layout = tuple(
+                    ChunkInput(c.ordinal, c.text, c.start_offset, c.end_offset)
+                    for c in saved.chunks
                 )
+                if layout == chunks:
+                    return RememberResult(saved, False, self._generation(connection))
 
             # The owner lock keeps the duplicate check valid while encoding outside SQL.
             if provider is not None:

@@ -7,6 +7,7 @@ from mnemograph import (
     ChunkInput,
     DatabaseClosedError,
     DatabaseConfig,
+    DatabaseLockError,
     DocumentNotFoundError,
     EmbeddingRecord,
     SQLiteMemoryStore,
@@ -24,7 +25,7 @@ def chunks_for(text: str) -> tuple[ChunkInput, ...]:
 
 def test_creates_schema_with_foreign_keys_and_expected_indexes(store):
     assert store._connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 4
     tables = {
         row[0]
         for row in store._connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -172,3 +173,89 @@ def test_newer_schema_is_rejected(tmp_path):
     connection.close()
     with pytest.raises(StorageError):
         SQLiteMemoryStore(DatabaseConfig(path))
+
+
+def test_symlink_and_target_share_owner_even_before_creation(tmp_path):
+    path = tmp_path / "actual.db"
+    alias = tmp_path / "alias.db"
+    config = DatabaseConfig(alias)
+    alias.symlink_to(path)
+    with SQLiteMemoryStore(config) as first:
+        assert first.config.path == path.resolve()
+        assert not (tmp_path / "alias.db.lock").exists()
+        with pytest.raises(DatabaseLockError):
+            SQLiteMemoryStore(DatabaseConfig(path))
+    with SQLiteMemoryStore(DatabaseConfig(path)), pytest.raises(DatabaseLockError):
+        SQLiteMemoryStore(DatabaseConfig(alias))
+
+
+def test_hard_linked_database_rejected_under_both_names(tmp_path):
+    path = tmp_path / "original.db"
+    alias = tmp_path / "linked.db"
+    with SQLiteMemoryStore(DatabaseConfig(path)):
+        pass
+    alias.hardlink_to(path)
+    for name in (path, alias):
+        with pytest.raises(DatabaseLockError, match="hard-linked"):
+            SQLiteMemoryStore(DatabaseConfig(name))
+
+
+@pytest.mark.parametrize(
+    "stage", ["PRAGMA foreign_keys = ON", "PRAGMA journal_mode = WAL", "PRAGMA user_version"]
+)
+def test_failed_open_closes_connection_and_releases_owner(tmp_path, monkeypatch, stage):
+    config = DatabaseConfig(tmp_path / "broken.db")
+    connect = sqlite3.connect
+    opened = []
+
+    class FailingConnection(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == stage:
+                raise sqlite3.OperationalError("injected initialization failure")
+            return super().execute(sql, *args)
+
+    def failing_connect(*args, **kwargs):
+        conn = connect(*args, **kwargs, factory=FailingConnection)
+        opened.append(conn)
+        return conn
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", failing_connect)
+        with pytest.raises(sqlite3.OperationalError, match="injected"):
+            SQLiteMemoryStore(config)
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].execute("SELECT 1")
+    with SQLiteMemoryStore(config) as reopened:
+        assert reopened.stats().generation == 0
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        ChunkInput(0, "not in source", 0, 3),
+        ChunkInput(0, "ab", 1, 3),
+        ChunkInput(0, "abc", 0, 4),
+        ChunkInput(0, "abc", 0.0, 3),
+        ChunkInput(0, "abc", False, 3),
+    ],
+)
+def test_bad_chunk_never_passes_duplicate_check(store, invalid):
+    original = store.remember("key", "abc", (ChunkInput(0, "abc", 0, 3),))
+    with pytest.raises(ValidationError):
+        store.remember("key", "abc", (invalid,))
+    assert store.get_document("key") == original.document
+    assert store.stats().generation == original.generation
+
+
+def test_low_level_retry_compares_chunk_layout_and_offsets(store):
+    text = "猫x猫"
+    first = store.remember("key", text, (ChunkInput(0, "猫", 0, 1),))
+    moved = (ChunkInput(0, "猫", 2, 3),)
+    second = store.remember("key", text, moved)
+    assert second.changed and second.document.id == first.document.id
+    assert second.document.chunks[0].id != first.document.chunks[0].id
+    assert second.generation == second.document.revision == 2
+    retry = store.remember("key", text, moved)
+    assert not retry.changed and retry.document == second.document
+    split = store.remember("key", text, (ChunkInput(0, "猫", 0, 1), ChunkInput(1, "x猫", 1, 3)))
+    assert split.changed and split.generation == 3 and len(split.document.chunks) == 2

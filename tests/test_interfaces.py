@@ -63,7 +63,7 @@ def test_other_process_cannot_open_owner(store):
 
 @pytest.fixture
 def client(store):
-    with TestClient(create_app(MemoryEngine(store))) as http:
+    with TestClient(create_app(MemoryEngine(store)), base_url="http://127.0.0.1:8000") as http:
         yield http
 
 
@@ -151,7 +151,7 @@ def test_dirty_write_not_reported_as_rollback(store, monkeypatch):
         raise RuntimeError("private_failure")
 
     monkeypatch.setattr(engine._lexical, "insert", fail)
-    with TestClient(create_app(engine)) as client:
+    with TestClient(create_app(engine), base_url="http://localhost") as client:
         response = client.post("/v1/memories", json=NOTE)
         assert response.status_code == 503 and "private_failure" not in response.text
         assert response.json()["code"] == "committed_index_failed"
@@ -171,7 +171,7 @@ def test_http_hybrid_trace(store):
             return [[1, 0] for _ in texts]
 
     engine = MemoryEngine(store, provider=OfflineTestProvider())
-    with TestClient(create_app(engine)) as client:
+    with TestClient(create_app(engine), base_url="http://localhost") as client:
         client.post("/v1/memories", json=NOTE)
         result = client.post(
             "/v1/recall",
@@ -256,3 +256,47 @@ def test_cli_reports_committed_generation(tmp_path, monkeypatch, capsys):
     error = json.loads(capsys.readouterr().err)
     assert error["generation"] == 1 and error["code"] == "committed_index_failed"
     assert cli(db, "get", "--source", "a")["raw_text"] == "Relay"
+
+
+@pytest.mark.parametrize("host", ["localhost", "LOCALHOST:8000", "127.0.0.1:18764", "[::1]:8000"])
+def test_loopback_hosts_including_forwarded_docker_port(client, host):
+    assert client.get("/health", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["example.invalid", "localhost.example", "127.0.0.1:8000@other", "0.0.0.0", "[::1]:65536"],
+)
+def test_invalid_host_blocked_before_mutation(client, host):
+    response = client.post("/v1/memories", json=NOTE, headers={"Host": host})
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_host"
+    assert host not in response.text
+    assert client.get("/v1/stats").json()["generation"] == 0
+
+
+@pytest.mark.parametrize("body", [b'{"text":"\xff"}', b'{"private_input":', b"", b"[" * 1500])
+def test_malformed_json_has_safe_failure_contract(client, body):
+    response = client.post(
+        "/v1/memories", content=body, headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 422
+    assert set(response.json()) == {"code", "message", "generation"}
+    assert response.json()["code"] == "invalid_input"
+    assert "private_input" not in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get("/v1/stats").json()["generation"] == 0
+
+
+def test_second_cli_owner_rejected_through_symlink(store):
+    alias = store.config.path.with_name("alias.db")
+    alias.symlink_to(store.config.path)
+    assert cli(alias, "stats", status=1)["code"] == "database_busy"
+
+
+def test_duplicate_host_headers_rejected(client):
+    schema = client.get("/openapi.json").json()
+    assert "400" in schema["paths"]["/v1/memories"]["post"]["responses"]
+    response = client.get("/health", headers=[("host", "localhost"), ("host", "127.0.0.1")])
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_host"

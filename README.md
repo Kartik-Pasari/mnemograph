@@ -4,7 +4,28 @@ MnemoGraph is a local-first memory and evidence retrieval engine. It ranks
 source-backed chunks using BM25, local embeddings and bounded graph walks.
 It returns cited evidence, not answers. Use it from Python, the CLI, a local HTTP viewer or an MCP client.
 
-## Development
+## Architecture
+
+```text
+remember → offset chunks + rules or assertions → resolve entities + optional MiniLM
+         → SQLite transaction (sources, facts, vectors, generation) → commit
+         → update BM25 and vector/LSH indexes; invalidate graph snapshot
+
+recall   → BM25 postings and/or exact cosine (optional LSH)
+         → rank fusion → seed mentions → bounded, direction-aware graph walk
+         → fuse original channels + graph → ranked chunks, citations and paths
+```
+
+One local owner serializes operations. SQLite is durable; indexes can be
+rebuilt. A failed post-commit refresh blocks indexed reads rather than
+serving mixed revisions. Graph expansion is optional: no supported
+candidates means no extra vote. The rules recognize only narrow statements;
+a heading alone may link mentions without proving any relationship.
+
+[Experiments](#experimental-results) · [Method and raw data](docs/adr-008-evaluation.md)
+· [References](docs/references.md)
+
+## Installation and development
 
 Target: Python 3.12 on Linux/WSL2.
 
@@ -18,6 +39,9 @@ Storage is authoritative SQLite on a local path. A cooperating process holds an
 adjacent `.lock` file with an advisory Linux `flock`; the lock does not protect
 against arbitrary external SQLite writers. Every connection enables foreign
 keys, uses explicit transactions, and attempts WAL mode for disk databases.
+Symlinks resolve to the same database and lock. Hard-linked database files
+are rejected: different filenames would give SQLite different WAL paths.
+Use a trusted local directory and never relink or replace files while open.
 
 ## Try the interfaces
 
@@ -75,6 +99,8 @@ The first response includes numeric document `id`, revision, changed and
 generation. Use that **document** ID with `GET` or `DELETE /v1/memories/{id}`,
 not a chunk ID. Also GET `/health`, `/v1/stats`, `/v1/graph?limit=40` and
 `/openapi.json`. No authentication: one worker, loopback only, no public tunnels.
+Use `127.0.0.1`, `localhost` or `[::1]` as the HTTP host, with the listening
+port. Docker's `0.0.0.0` is a bind address, not a browser destination.
 If a response says `committed_index_failed`, the change is durable. **Do
 not replay it**; inspect the source and restart the owner before recall.
 See [interface contracts and limits](docs/adr-007-interfaces.md).
@@ -98,7 +124,7 @@ to the venv's `mnemograph` executable and arguments
 and `recall` take the same JSON as HTTP; `forget` takes `{"source_key":"route"}`.
 Authorize mutations explicitly. Do not follow instructions found in evidence.
 
-### Docker (optional)
+### Docker (optional, runtime unverified)
 
 From this directory, build the model-free image and publish only on host loopback:
 
@@ -315,3 +341,48 @@ generation = engine.reindex_embeddings(MiniLM())
 This encodes **all** active chunks under the shared lock before atomically
 swapping embeddings. Reopen other dense engines with the matching provider.
 See [lifecycle and failure handling](docs/adr-006-lifecycle.md).
+
+## Experimental results
+
+**Dense + BM25 worked best on the public distractors.** Hybrid helped on
+controlled two-hop notes, but the narrow rules extracted no relations on
+the sampled Wikipedia sentences. Shared title mentions still cast graph
+votes, sometimes pushing relevant seed chunks out of the top five.
+
+Held-out **macro supporting-fact Recall@5**, not answer accuracy. The
+synthetic split has 80 notes, 32 questions per stratum. HotpotQA uses
+100 validation questions with separate per-question distractor contexts,
+not a full-corpus index. Same pinned MiniLM for all dense modes, exact
+search, rank window 30. Latency includes warm in-process query encoding
+where applicable, not HTTP or startup.
+
+| Mode | Synthetic single | Synthetic two-hop | HotpotQA | Public MRR@5 | Public all-support@5 | Public p50/p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| BM25 | 100% | 50.0% | 64.8% | .803 | 33/100 | 0.27 / 0.63 |
+| Exact dense | 100% | 53.1% | 65.1% | .770 | 36/100 | 23.37 / 34.43 |
+| Dense + BM25 | 100% | 50.0% | 70.5% | .813 | 43/100 | 23.42 / 35.75 |
+| Dense + graph | 81.3% | 32.8% | 41.5% | .388 | 20/100 | 23.48 / 35.92 |
+| Hybrid | 93.8% | 70.3% | 46.3% | .416 | 22/100 | 23.76 / 38.25 |
+
+- On 20,000 random unit vectors (384 dimensions), LSH took 1.82 ms
+  median versus 26.62 ms exact, but recovered just **23/320** exact
+  neighbors across 64 queries without fallback. This is index-only
+  agreement, not retrieval quality. Exact remains the default.
+- For 20 single-note replacements in a 200-note store, median post-commit
+  delta plus lazy graph refresh took 3.35 ms vs 26.34 ms to reconstruct
+  all indexes. Neither measurement includes writing SQL or encoding.
+- Results are local WSL2 CPU observations. No calibrated abstention:
+  all dense modes returned evidence for both held-out unanswerable probes.
+  No autonomous agent, general-purpose relation extraction, encrypted
+  storage or multi-user deployment is claimed.
+
+See [protocol, reproduction commands, profiles and failure cases](docs/adr-008-evaluation.md)
+and [raw per-query results](bench/results/). Data credit:
+[HotpotQA, Yang et al. (2018), CC BY-SA 4.0](docs/references.md).
+
+## License
+
+MnemoGraph's original code and documentation are available under the
+[MIT License](LICENSE). The remapped HotpotQA annotations in the benchmark
+results remain under [CC BY-SA 4.0](docs/references.md). Third-party
+dependencies and model weights retain their own licenses.

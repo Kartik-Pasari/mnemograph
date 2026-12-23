@@ -190,3 +190,82 @@ def test_ambiguous_canonical_spelling_is_not_fuzzy_evidence(store):
         ),
     )
     assert record(store, "typo", "Observabilitx")[1] == "new"
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_last_canonical_support_promotes_surviving_alias_and_preserves_edge(store, replace):
+    engine = MemoryEngine(store)
+    engine.remember("first", "# PaymentService")
+    engine.remember("duplicate", "# PaymentService")
+    engine.remember("survivor", "PaymentServicex uses Cache.")
+    entity = store.resolutions("first")[0].entity_id
+    assert store.resolutions("survivor")[0].entity_id == entity
+    edge = engine.get_graph().edges[0]
+    engine.forget("first")
+    assert engine.get_graph().nodes[0].canonical_name == "PaymentService"
+    if replace:
+        engine.remember("duplicate", "unrelated text")
+    else:
+        engine.forget("duplicate")
+    view = engine.get_graph()
+    assert view.edges == (edge,)
+    node = view.nodes[0]
+    assert node.id == entity
+    assert (node.canonical_name, node.normalized_name) == ("PaymentServicex", "paymentservicex")
+    store.close()
+    with SQLiteMemoryStore(store.config) as reopened:
+        assert MemoryEngine(reopened).get_graph() == view
+        # Two edits from the forgotten name, one from the new canonical anchor.
+        assert record(reopened, "later", "PaymentServicxx") == (entity, "fuzzy")
+
+
+def test_promotion_requires_literal_support_and_uses_oldest_survivor(store):
+    entity, _ = record(store, "first", "RELAY")
+    record(store, "next", "Relay")
+    record(store, "last", "relay")
+    store.delete_document("first")
+    (node,) = MemoryEngine(store).get_graph().nodes
+    assert node.id == entity and node.canonical_name == "Relay"
+    store.delete_document("next")
+    assert MemoryEngine(store).get_graph().nodes[0].canonical_name == "relay"
+
+
+def test_v3_repair_of_unsupported_display_name_is_persistent(store):
+    entity, _ = record(store, "first", "PaymentService")
+    record(store, "next", "PaymentServicex")
+    db = store._require_connection()
+    db.executescript("""DROP TRIGGER refresh_name;
+                        DROP INDEX idx_alias_spelling;
+                        UPDATE meta SET value='3' WHERE key='schema_version';
+                        PRAGMA user_version=3;""")
+    store.delete_document("first")
+    before = store.stats().generation
+    assert MemoryEngine(store).get_graph().nodes[0].canonical_name == "PaymentService"
+    store.close()
+    for _ in range(2):
+        with SQLiteMemoryStore(store.config) as reopened:
+            view = MemoryEngine(reopened).get_graph()
+            assert view.generation == before + 1
+            assert view.nodes[0].id == entity
+            assert view.nodes[0].canonical_name == "PaymentServicex"
+
+
+def test_failed_replacement_rolls_back_name_promotion(store, monkeypatch):
+    engine = MemoryEngine(store)
+    engine.remember("a", "# PaymentService")
+    engine.remember("b", "PaymentServicex uses Cache.")
+    before = engine.get_graph()
+
+    def fail(db, *args):
+        assert (
+            db.execute(
+                "SELECT canonical_name FROM entities WHERE id=?", (before.nodes[0].id,)
+            ).fetchone()[0]
+            == "PaymentServicex"
+        )
+        raise RuntimeError("after promotion")
+
+    monkeypatch.setattr(store, "_insert_chunks", fail)
+    with pytest.raises(RuntimeError, match="after promotion"):
+        engine.remember("a", "unrelated")
+    assert MemoryEngine(store).get_graph() == before

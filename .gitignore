@@ -1,5 +1,7 @@
 # Python
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -10,6 +12,16 @@ htmlcov/
 
 # Local credentials and tools
 .aws/
+.ssh/
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+secrets.toml
+.secrets/
 .agents/
 .codex/
 .vscode/
@@ -41,9 +53,29 @@ build/
 # Local caches
 .cache/
 models/
+*.onnx
+*.gguf
+pytorch_model*.bin
 
 # Private development documents
 /AGENTS.md
 /docs/AGENTS.md
 /docs/implementation-spec.md
 /docs/milestones.md
+/docs/interview-guide.md
+
+# Local evaluation inputs and profiler dumps (keep aggregate/raw metrics)
+.hotpot/
+datasets/
+*.arrow
+*.jsonl.gz
+hotpot*.json*
+*.parquet
+*.prof
+*.pstats
+*.safetensors
+*.pt
+*.pth
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal

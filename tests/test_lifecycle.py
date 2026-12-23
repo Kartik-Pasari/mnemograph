@@ -288,21 +288,26 @@ def test_v2_upgrade_and_last_support_without_mentions(store):
     db = store._require_connection()
     relation = db.execute("SELECT id FROM relations").fetchone()[0]
     store.add_relation_evidence(relation, extra.document.chunks[0].id, 0.6)
-    engine.forget("a")
-    # Recreate the v2 schema with an edge whose only remaining support is manual.
-    db.executescript("""DROP TRIGGER prune_endpoints;
+    # Recreate v2 before removing the only source that mentions the endpoints.
+    db.executescript("""DROP TRIGGER refresh_name;
+                        DROP INDEX idx_alias_spelling;
+                        DROP TRIGGER prune_endpoints;
                         UPDATE meta SET value='2' WHERE key='schema_version';
                         PRAGMA user_version=2;""")
+    engine.forget("a")
     store.close()
     with SQLiteMemoryStore(store.config) as reopened:
         stats = reopened.stats()
         assert (stats.schema_version, stats.generation, stats.entities, stats.relations) == (
-            3,
             4,
+            5,  # migration repairs both unsupported names in one generation
             2,
             1,
         )
-        assert MemoryEngine(reopened).forget("b") == 5
+        view = MemoryEngine(reopened).get_graph()
+        assert all(n.canonical_name == "[unnamed]" and not n.normalized_name for n in view.nodes)
+        assert view.edges[0].relation_id == relation
+        assert MemoryEngine(reopened).forget("b") == 6
         assert reopened.stats().relations == reopened.stats().entities == 0
 
 

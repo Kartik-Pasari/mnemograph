@@ -36,6 +36,11 @@ running service and a strategy for ambiguous network write failures.
 
 ## Contracts, costs and failure modes
 
+- Require exactly one HTTP Host: `localhost`, `127.0.0.1` or `[::1]`, optionally
+  with port 1–65535. Reject other hosts with 400 before routing. Docker may
+  bind to all interfaces inside the container; publish only on host loopback
+  and use a loopback URL. This check is not authentication. Invalid JSON and
+  decoding failures use the same redacted 422 contract as schema errors.
 - The adapters ingest explicit text through the existing rules; structured
   assertions remain a Python API. Nonblank source keys up to 4,096 UTF-8
   bytes; nonblank text up to 2,000,000 bytes. HTTP requires application/json,
