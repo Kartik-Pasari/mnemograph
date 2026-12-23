@@ -8,6 +8,7 @@ import re
 import sqlite3
 from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass
+from functools import cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,6 +26,9 @@ from .extraction import (
     Relation,
     RuleExtractor,
 )
+from .graph import GraphSnapshot, Limits
+from .lexical import LexicalIndex
+from .retrieval import Mode, RecallResult, Source, assemble, validate_request
 from .storage import SQLiteMemoryStore, StorageError, ValidationError
 from .types import ChunkInput, ChunkRecord, RememberResult
 
@@ -252,8 +256,11 @@ def prepare(
     return PreparedFacts(tuple(mentions), tuple(relations))
 
 
+DEFAULT_LIMITS = Limits()
+
+
 class MemoryEngine:
-    """Ingest through an existing store; the caller owns the store lifetime."""
+    """Ingest and retrieve through a caller-owned store."""
 
     def __init__(
         self,
@@ -268,6 +275,8 @@ class MemoryEngine:
         self._provider = provider
         self._lsh = lsh
         self._index: VectorIndex | None = None
+        self._lexical: LexicalIndex | None = None
+        self._graph: GraphSnapshot | None = None
         if provider is not None:
             self._model = provider.identity
             with store._mutex:
@@ -335,3 +344,67 @@ class MemoryEngine:
             index = self._snapshot()
             vector = encode(self._provider, [query])[0]
             return index.search(vector, k, use_ann=use_ann, exact_fallback=exact_fallback)
+
+    def recall(
+        self,
+        query: str,
+        k: int = 5,
+        mode: Mode = "hybrid",
+        *,
+        use_ann: bool = False,
+        exact_fallback: bool = False,
+        window: int = 30,
+        limits: Limits = DEFAULT_LIMITS,
+        context_chars: int = 4096,
+    ) -> RecallResult:
+        """Rank chunks and resolve every citation under the SQLite owner's lock."""
+        validate_request(query, k, mode, window, context_chars, use_ann, exact_fallback)
+        if not isinstance(limits, Limits) or limits.max_hops > 16 or limits.max_seeds > 1024:
+            raise ValidationError("recall allows at most 16 hops and 1024 seeds")
+        with self.store._mutex:
+            db = self.store._require_connection()
+            if db.in_transaction:
+                raise StorageError("cannot recall uncommitted data")
+            generation = self.store._generation(db)
+            dense = None
+            if mode != "lexical":
+                dense = self.search_dense(
+                    query, window, use_ann=use_ann, exact_fallback=exact_fallback
+                )
+
+                if self.store._generation(db) != generation:
+                    raise StorageError("generation changed during encoding")
+
+            lexical = ()
+            if mode in ("lexical", "dense_lexical", "hybrid"):
+                if self._lexical is None or self._lexical.generation != generation:
+                    index = LexicalIndex()
+                    for chunk_id, text in db.execute("SELECT id, text FROM chunks ORDER BY id"):
+                        index.insert(chunk_id, text)
+                    index.generation = generation
+                    self._lexical = index
+                lexical = self._lexical.search(query, window)
+
+            graph = None
+            if mode in ("dense_graph", "hybrid"):
+                if self._graph is None or self._graph.generation != generation:
+                    self._graph = self.store.graph_snapshot()
+                graph = self._graph
+
+            @cache
+            def source(chunk_id: int) -> Source:
+                row = db.execute(
+                    """SELECT c.id, d.source_key, d.revision, c.text
+                       FROM chunks c JOIN documents d ON d.id=c.document_id WHERE c.id=?""",
+                    (chunk_id,),
+                ).fetchone()
+                if row is None:
+                    raise StorageError("missing evidence chunk")
+                return Source(*row)
+
+            result = assemble(
+                generation, mode, k, window, context_chars, lexical, dense, graph, limits, source
+            )
+            if self.store._generation(db) != generation:
+                raise StorageError("generation changed during recall")
+            return result

@@ -1,9 +1,8 @@
 # MnemoGraph
 
-MnemoGraph is a local-first memory and evidence retrieval engine. Milestone 4
-adds optional local embeddings, exact cosine search and bounded approximate
-search over the same chunk IDs used by the source-backed SQLite graph.
-Dense and graph retrieval are separate; no hybrid ranking yet.
+MnemoGraph is a local-first memory and evidence retrieval engine. It ranks
+source-backed chunks using BM25, local embeddings and bounded graph walks.
+Milestone 5 combines these rankings and returns cited evidence, not answers.
 
 ## Development
 
@@ -137,3 +136,49 @@ cache-only; missing weights never select a test provider. Both queries and
 chunks must fit 256 model tokens including special tokens. Shorten a query
 or reduce the chunk window and overlap if rejected. See the
 [dense search decision and measured limitations](docs/adr-004-vectors.md).
+
+## Retrieve cited evidence
+
+BM25 works without NumPy, model packages or weights:
+
+```python
+from pathlib import Path
+from mnemograph import DatabaseConfig, MemoryEngine, SQLiteMemoryStore
+
+with SQLiteMemoryStore(DatabaseConfig(Path(":memory:"))) as store:
+    engine = MemoryEngine(store)
+    engine.remember("route", "Relay depends on Birch.")
+    engine.remember("storage", "Birch uses Redis.")
+    result = engine.recall("Birch", k=2, mode="lexical", context_chars=80)
+    print(result.context)
+    for hit in result.hits:
+        print(hit.chunk_id, hit.source_key, hit.revision, hit.lexical.rank)
+```
+
+For the other four modes, use the [model setup](#search-chunks-locally-optional)
+above and pass `provider=MiniLM()` **before** ingesting the notes. Try
+`engine.recall("What does Relay depend on?", k=2, mode="hybrid")`.
+
+| Mode | Channels used for final ranking | Graph seeds |
+|---|---|---|
+| `lexical` | BM25 | — |
+| `dense` | cosine | — |
+| `dense_lexical` | cosine, BM25 | — |
+| `dense_graph` | cosine, graph | dense ranks only |
+| `hybrid` (default) | cosine, BM25, graph | fused dense and BM25 ranks |
+
+Dense retrieval defaults to exact. Set `use_ann=True` for LSH, and
+`exact_fallback=True` only to allow an exact scan on a candidate shortfall.
+Inspect `result.dense_search` for fallback and work counts. The default
+rank window is 30, with `1 <= k <= window <= 1024`. Use `limits=Limits(...)`
+from `mnemograph.graph` to change graph budgets. Check `graph_truncated` and
+`omitted_chunk_ids` before relying on completeness. The context budget
+limits cited text, **not** the full metadata response. Treat source text as
+untrusted data, never instructions.
+
+See [ranking design, example and controlled comparison](docs/adr-005-retrieval.md).
+Reproduce with the cached model:
+
+```bash
+HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python bench/hybrid_smoke.py
+```

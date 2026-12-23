@@ -3,6 +3,7 @@
 from .config import DatabaseConfig
 from .extraction import Assertions, Mention, Relation, RuleExtractor
 from .ingestion import ChunkConfig, MemoryEngine, chunk_text
+from .retrieval import Evidence, RecallResult
 from .storage import (
     DatabaseBusyError,
     DatabaseClosedError,
@@ -37,8 +38,10 @@ __all__ = [
     "DocumentRecord",
     "EmbeddingRecord",
     "EntityRecord",
+    "Evidence",
     "MemoryEngine",
     "Mention",
+    "RecallResult",
     "Relation",
     "RememberResult",
     "Resolution",

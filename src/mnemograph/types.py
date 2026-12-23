@@ -74,3 +74,9 @@ class Resolution:
     surface: str
     start_offset: int
     decision: str
+
+
+@dataclass(frozen=True, slots=True)
+class Hit:
+    chunk_id: int
+    score: float

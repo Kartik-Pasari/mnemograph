@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike
 
 from .embeddings import Vector, normalize
 from .storage import ValidationError
+from .types import Hit
 
 
 def _bound(name: str, value: int, maximum: int, minimum: int = 1) -> None:
@@ -39,12 +40,6 @@ class LSHConfig:
         _bound("max_probes", self.max_probes, 4096)
         _bound("max_scans", self.max_scans, 1_000_000)
         _bound("max_candidates", self.max_candidates, 1_000_000)
-
-
-@dataclass(frozen=True, slots=True)
-class Hit:
-    chunk_id: int
-    score: float
 
 
 @dataclass(frozen=True, slots=True)

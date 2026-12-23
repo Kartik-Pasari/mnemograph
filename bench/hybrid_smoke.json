@@ -1,0 +1,1197 @@
+{
+  "model": {
+    "model_id": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "preprocessing": "sentence-transformers:5.1.2/transformers:4.57.3/strip/256/l2-f32:v1",
+    "dimension": 384
+  },
+  "python": "3.12.16",
+  "numpy": "2.2.6",
+  "platform": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "threads": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1"
+  },
+  "store": {
+    "schema_version": 2,
+    "generation": 32,
+    "documents": 32,
+    "chunks": 32,
+    "entities": 32,
+    "relations": 24
+  },
+  "sources_with_mentions": 24,
+  "extractor": "rules:v1",
+  "k": 5,
+  "window": 30,
+  "limits": {
+    "max_hops": 2,
+    "max_degree": 64,
+    "max_edges": 4096,
+    "max_nodes": 1024,
+    "max_pops": 2048,
+    "max_seeds": 8,
+    "max_mentions": 32,
+    "max_evidence": 16,
+    "max_candidates": 256,
+    "min_score": 0.0
+  },
+  "use_ann": false,
+  "modes": {
+    "lexical": {
+      "summary": {
+        "1": {
+          "matches": 4,
+          "total": 4,
+          "recall": 1.0,
+          "all_support": 1,
+          "mrr": 0.8333333333333334
+        },
+        "2": {
+          "matches": 5,
+          "total": 8,
+          "recall": 0.625,
+          "all_support": 0.25,
+          "mrr": 0.875
+        }
+      },
+      "p50_p95_ms": [
+        0.076803,
+        0.10997749999999999
+      ],
+      "rows": [
+        {
+          "query": "What does Relay depend on?",
+          "gold": [
+            "Relay/routing"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops",
+            "Quartz/routing",
+            "Beacon/routing",
+            "Orchid/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            131246,
+            109421,
+            110216
+          ]
+        },
+        {
+          "query": "Which database does Nimbus use?",
+          "gold": [
+            "Nimbus/storage"
+          ],
+          "retrieved": [
+            "Nimbus/storage",
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            63768,
+            56294,
+            83219
+          ]
+        },
+        {
+          "query": "Where is Cedar based?",
+          "gold": [
+            "Cedar/region"
+          ],
+          "retrieved": [
+            "Cedar/storage",
+            "Beacon/routing",
+            "Cedar/region"
+          ],
+          "matches": 1,
+          "rr": 0.3333333333333333,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            59250,
+            50396,
+            77901
+          ]
+        },
+        {
+          "query": "Which service is required by Frost?",
+          "gold": [
+            "Frost/routing"
+          ],
+          "retrieved": [
+            "Frost/routing",
+            "Frost/ops"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            45972,
+            45659,
+            76803
+          ]
+        },
+        {
+          "query": "Which datastore is used by Relay's dependency?",
+          "gold": [
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            84370,
+            68527,
+            79662
+          ]
+        },
+        {
+          "query": "Where is the worker behind Quartz located?",
+          "gold": [
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "retrieved": [
+            "Quartz/routing",
+            "Quartz/ops",
+            "Birch/region",
+            "Nimbus/region",
+            "Cedar/region"
+          ],
+          "matches": 2,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            93796,
+            86680,
+            90440
+          ]
+        },
+        {
+          "query": "What storage does the component behind Beacon use?",
+          "gold": [
+            "Beacon/routing",
+            "Cedar/storage"
+          ],
+          "retrieved": [
+            "Beacon/ops",
+            "Beacon/routing",
+            "Relay/ops",
+            "Quartz/ops",
+            "Orchid/ops"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            85129,
+            85675,
+            82266
+          ]
+        },
+        {
+          "query": "Which city hosts Orchid's dependency?",
+          "gold": [
+            "Orchid/routing",
+            "Atlas/region"
+          ],
+          "retrieved": [
+            "Orchid/routing",
+            "Orchid/ops"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            47015,
+            46047,
+            46262
+          ]
+        },
+        {
+          "query": "Who approved the lunar migration?",
+          "gold": [],
+          "retrieved": [],
+          "matches": 0,
+          "rr": 0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            25418,
+            26374,
+            22688
+          ]
+        }
+      ]
+    },
+    "dense": {
+      "summary": {
+        "1": {
+          "matches": 4,
+          "total": 4,
+          "recall": 1.0,
+          "all_support": 1,
+          "mrr": 0.875
+        },
+        "2": {
+          "matches": 4,
+          "total": 8,
+          "recall": 0.5,
+          "all_support": 0,
+          "mrr": 0.75
+        }
+      },
+      "p50_p95_ms": [
+        16.899076,
+        19.9698171
+      ],
+      "rows": [
+        {
+          "query": "What does Relay depend on?",
+          "gold": [
+            "Relay/routing"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops",
+            "Beacon/routing",
+            "Beacon/ops",
+            "Delta/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            16095760,
+            16598750,
+            16146039
+          ]
+        },
+        {
+          "query": "Which database does Nimbus use?",
+          "gold": [
+            "Nimbus/storage"
+          ],
+          "retrieved": [
+            "Nimbus/storage",
+            "Nimbus/region",
+            "Quartz/routing",
+            "Delta/storage",
+            "Ash/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17370100,
+            16671468,
+            16615383
+          ]
+        },
+        {
+          "query": "Where is Cedar based?",
+          "gold": [
+            "Cedar/region"
+          ],
+          "retrieved": [
+            "Cedar/region",
+            "Cedar/storage",
+            "Beacon/routing",
+            "Birch/region",
+            "Spruce/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            20108016,
+            15410553,
+            15832845
+          ]
+        },
+        {
+          "query": "Which service is required by Frost?",
+          "gold": [
+            "Frost/routing"
+          ],
+          "retrieved": [
+            "Frost/ops",
+            "Frost/routing",
+            "Relay/ops",
+            "Beacon/ops",
+            "Comet/ops"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            16660388,
+            24835836,
+            17928052
+          ]
+        },
+        {
+          "query": "Which datastore is used by Relay's dependency?",
+          "gold": [
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "retrieved": [
+            "Relay/ops",
+            "Relay/routing",
+            "Delta/storage",
+            "Ash/storage",
+            "Nimbus/storage"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            19593350,
+            19169544,
+            19647353
+          ]
+        },
+        {
+          "query": "Where is the worker behind Quartz located?",
+          "gold": [
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "retrieved": [
+            "Quartz/routing",
+            "Quartz/ops",
+            "Ash/region",
+            "Flint/region",
+            "Flint/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            16288880,
+            16678282,
+            16997418
+          ]
+        },
+        {
+          "query": "What storage does the component behind Beacon use?",
+          "gold": [
+            "Beacon/routing",
+            "Cedar/storage"
+          ],
+          "retrieved": [
+            "Beacon/ops",
+            "Beacon/routing",
+            "Quartz/ops",
+            "Relay/ops",
+            "Harbor/ops"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            15866055,
+            15533012,
+            17206234
+          ]
+        },
+        {
+          "query": "Which city hosts Orchid's dependency?",
+          "gold": [
+            "Orchid/routing",
+            "Atlas/region"
+          ],
+          "retrieved": [
+            "Orchid/routing",
+            "Orchid/ops",
+            "Spruce/region",
+            "Spruce/storage",
+            "Ash/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            16857620,
+            18578612,
+            17460341
+          ]
+        },
+        {
+          "query": "Who approved the lunar migration?",
+          "gold": [],
+          "retrieved": [
+            "Comet/routing",
+            "Atlas/region",
+            "Delta/region",
+            "Flint/region",
+            "Ash/region"
+          ],
+          "matches": 0,
+          "rr": 0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17990224,
+            17263649,
+            16899076
+          ]
+        }
+      ]
+    },
+    "dense_lexical": {
+      "summary": {
+        "1": {
+          "matches": 4,
+          "total": 4,
+          "recall": 1.0,
+          "all_support": 1,
+          "mrr": 0.875
+        },
+        "2": {
+          "matches": 4,
+          "total": 8,
+          "recall": 0.5,
+          "all_support": 0,
+          "mrr": 0.875
+        }
+      },
+      "p50_p95_ms": [
+        17.924871,
+        22.316710199999996
+      ],
+      "rows": [
+        {
+          "query": "What does Relay depend on?",
+          "gold": [
+            "Relay/routing"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops",
+            "Beacon/routing",
+            "Quartz/routing",
+            "Coral/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17415136,
+            17114057,
+            15701592
+          ]
+        },
+        {
+          "query": "Which database does Nimbus use?",
+          "gold": [
+            "Nimbus/storage"
+          ],
+          "retrieved": [
+            "Nimbus/storage",
+            "Quartz/routing",
+            "Nimbus/region",
+            "Delta/storage",
+            "Ash/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17940767,
+            18698520,
+            16352551
+          ]
+        },
+        {
+          "query": "Where is Cedar based?",
+          "gold": [
+            "Cedar/region"
+          ],
+          "retrieved": [
+            "Cedar/storage",
+            "Cedar/region",
+            "Beacon/routing",
+            "Birch/region",
+            "Spruce/region"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            15232109,
+            15338581,
+            18815903
+          ]
+        },
+        {
+          "query": "Which service is required by Frost?",
+          "gold": [
+            "Frost/routing"
+          ],
+          "retrieved": [
+            "Frost/routing",
+            "Frost/ops",
+            "Relay/ops",
+            "Beacon/ops",
+            "Comet/ops"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            15849434,
+            20294434,
+            19713011
+          ]
+        },
+        {
+          "query": "Which datastore is used by Relay's dependency?",
+          "gold": [
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops",
+            "Delta/storage",
+            "Ash/storage",
+            "Nimbus/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            19264590,
+            23183400,
+            24528537
+          ]
+        },
+        {
+          "query": "Where is the worker behind Quartz located?",
+          "gold": [
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "retrieved": [
+            "Quartz/routing",
+            "Quartz/ops",
+            "Ash/region",
+            "Flint/region",
+            "Atlas/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17994288,
+            19097815,
+            17836238
+          ]
+        },
+        {
+          "query": "What storage does the component behind Beacon use?",
+          "gold": [
+            "Beacon/routing",
+            "Cedar/storage"
+          ],
+          "retrieved": [
+            "Beacon/ops",
+            "Beacon/routing",
+            "Relay/ops",
+            "Quartz/ops",
+            "Harbor/ops"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17924871,
+            18002061,
+            17963850
+          ]
+        },
+        {
+          "query": "Which city hosts Orchid's dependency?",
+          "gold": [
+            "Orchid/routing",
+            "Atlas/region"
+          ],
+          "retrieved": [
+            "Orchid/routing",
+            "Orchid/ops",
+            "Spruce/region",
+            "Spruce/storage",
+            "Ash/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            18465026,
+            17071109,
+            16571636
+          ]
+        },
+        {
+          "query": "Who approved the lunar migration?",
+          "gold": [],
+          "retrieved": [
+            "Comet/routing",
+            "Atlas/region",
+            "Delta/region",
+            "Flint/region",
+            "Ash/region"
+          ],
+          "matches": 0,
+          "rr": 0,
+          "truncated": [],
+          "fallback": false,
+          "warm_ns": [
+            17854043,
+            16883139,
+            16620177
+          ]
+        }
+      ]
+    },
+    "dense_graph": {
+      "summary": {
+        "1": {
+          "matches": 4,
+          "total": 4,
+          "recall": 1.0,
+          "all_support": 1,
+          "mrr": 1.0
+        },
+        "2": {
+          "matches": 5,
+          "total": 8,
+          "recall": 0.625,
+          "all_support": 0.25,
+          "mrr": 1.0
+        }
+      },
+      "p50_p95_ms": [
+        17.975927,
+        25.144465599999997
+      ],
+      "rows": [
+        {
+          "query": "What does Relay depend on?",
+          "gold": [
+            "Relay/routing"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Birch/storage",
+            "Beacon/routing",
+            "Frost/routing",
+            "Coral/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            16797094,
+            15572814,
+            16291220
+          ]
+        },
+        {
+          "query": "Which database does Nimbus use?",
+          "gold": [
+            "Nimbus/storage"
+          ],
+          "retrieved": [
+            "Nimbus/storage",
+            "Nimbus/region",
+            "Quartz/routing",
+            "Orchid/routing",
+            "Delta/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            17975927,
+            21574963,
+            19475543
+          ]
+        },
+        {
+          "query": "Where is Cedar based?",
+          "gold": [
+            "Cedar/region"
+          ],
+          "retrieved": [
+            "Cedar/region",
+            "Cedar/storage",
+            "Relay/routing",
+            "Beacon/routing",
+            "Birch/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18921190,
+            17411539,
+            14715352
+          ]
+        },
+        {
+          "query": "Which service is required by Frost?",
+          "gold": [
+            "Frost/routing"
+          ],
+          "retrieved": [
+            "Frost/routing",
+            "Spruce/storage",
+            "Birch/storage",
+            "Relay/routing",
+            "Cedar/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18866260,
+            20350296,
+            15736113
+          ]
+        },
+        {
+          "query": "Which datastore is used by Relay's dependency?",
+          "gold": [
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Delta/storage",
+            "Delta/region",
+            "Ash/storage",
+            "Nimbus/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            26036497,
+            30092560,
+            19474899
+          ]
+        },
+        {
+          "query": "Where is the worker behind Quartz located?",
+          "gold": [
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "retrieved": [
+            "Quartz/routing",
+            "Ash/region",
+            "Flint/region",
+            "Flint/storage",
+            "Comet/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            19251855,
+            23063059,
+            17151336
+          ]
+        },
+        {
+          "query": "What storage does the component behind Beacon use?",
+          "gold": [
+            "Beacon/routing",
+            "Cedar/storage"
+          ],
+          "retrieved": [
+            "Beacon/routing",
+            "Ash/storage",
+            "Delta/storage",
+            "Cedar/storage",
+            "Ash/region"
+          ],
+          "matches": 2,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            19201182,
+            21857270,
+            18385082
+          ]
+        },
+        {
+          "query": "Which city hosts Orchid's dependency?",
+          "gold": [
+            "Orchid/routing",
+            "Atlas/region"
+          ],
+          "retrieved": [
+            "Orchid/routing",
+            "Spruce/region",
+            "Ash/storage",
+            "Spruce/storage",
+            "Comet/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            17511796,
+            17388422,
+            16620479
+          ]
+        },
+        {
+          "query": "Who approved the lunar migration?",
+          "gold": [],
+          "retrieved": [
+            "Comet/routing",
+            "Atlas/region",
+            "Orchid/routing",
+            "Harbor/routing",
+            "Ash/region"
+          ],
+          "matches": 0,
+          "rr": 0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            15395104,
+            17462180,
+            17094206
+          ]
+        }
+      ]
+    },
+    "hybrid": {
+      "summary": {
+        "1": {
+          "matches": 4,
+          "total": 4,
+          "recall": 1.0,
+          "all_support": 1,
+          "mrr": 0.875
+        },
+        "2": {
+          "matches": 5,
+          "total": 8,
+          "recall": 0.625,
+          "all_support": 0.25,
+          "mrr": 1.0
+        }
+      },
+      "p50_p95_ms": [
+        18.010992,
+        22.316218499999998
+      ],
+      "rows": [
+        {
+          "query": "What does Relay depend on?",
+          "gold": [
+            "Relay/routing"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Beacon/routing",
+            "Quartz/routing",
+            "Coral/routing",
+            "Harbor/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            17862667,
+            16460523,
+            18010992
+          ]
+        },
+        {
+          "query": "Which database does Nimbus use?",
+          "gold": [
+            "Nimbus/storage"
+          ],
+          "retrieved": [
+            "Nimbus/storage",
+            "Nimbus/region",
+            "Quartz/routing",
+            "Delta/storage",
+            "Orchid/routing"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18383521,
+            21055046,
+            26486370
+          ]
+        },
+        {
+          "query": "Where is Cedar based?",
+          "gold": [
+            "Cedar/region"
+          ],
+          "retrieved": [
+            "Cedar/storage",
+            "Cedar/region",
+            "Beacon/routing",
+            "Relay/routing",
+            "Birch/region"
+          ],
+          "matches": 1,
+          "rr": 0.5,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            17804117,
+            18634098,
+            18980100
+          ]
+        },
+        {
+          "query": "Which service is required by Frost?",
+          "gold": [
+            "Frost/routing"
+          ],
+          "retrieved": [
+            "Frost/routing",
+            "Frost/ops",
+            "Spruce/storage",
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18724328,
+            18894634,
+            17237614
+          ]
+        },
+        {
+          "query": "Which datastore is used by Relay's dependency?",
+          "gold": [
+            "Relay/routing",
+            "Birch/storage"
+          ],
+          "retrieved": [
+            "Relay/routing",
+            "Relay/ops",
+            "Delta/storage",
+            "Ash/storage",
+            "Delta/region"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18904541,
+            20917433,
+            20535231
+          ]
+        },
+        {
+          "query": "Where is the worker behind Quartz located?",
+          "gold": [
+            "Quartz/routing",
+            "Nimbus/region"
+          ],
+          "retrieved": [
+            "Quartz/routing",
+            "Ash/region",
+            "Flint/region",
+            "Nimbus/region",
+            "Atlas/region"
+          ],
+          "matches": 2,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            17905559,
+            17222160,
+            22856721
+          ]
+        },
+        {
+          "query": "What storage does the component behind Beacon use?",
+          "gold": [
+            "Beacon/routing",
+            "Cedar/storage"
+          ],
+          "retrieved": [
+            "Beacon/routing",
+            "Beacon/ops",
+            "Relay/ops",
+            "Quartz/ops",
+            "Harbor/ops"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            16409105,
+            16759258,
+            17616939
+          ]
+        },
+        {
+          "query": "Which city hosts Orchid's dependency?",
+          "gold": [
+            "Orchid/routing",
+            "Atlas/region"
+          ],
+          "retrieved": [
+            "Orchid/routing",
+            "Orchid/ops",
+            "Spruce/region",
+            "Spruce/storage",
+            "Ash/storage"
+          ],
+          "matches": 1,
+          "rr": 1.0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            18728061,
+            17231284,
+            17286627
+          ]
+        },
+        {
+          "query": "Who approved the lunar migration?",
+          "gold": [],
+          "retrieved": [
+            "Comet/routing",
+            "Atlas/region",
+            "Orchid/routing",
+            "Harbor/routing",
+            "Ash/region"
+          ],
+          "matches": 0,
+          "rr": 0,
+          "truncated": [
+            "max_hops",
+            "max_seeds"
+          ],
+          "fallback": false,
+          "warm_ns": [
+            16857154,
+            17123632,
+            20584422
+          ]
+        }
+      ]
+    }
+  }
+}

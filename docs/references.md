@@ -27,3 +27,9 @@ Conceptual context, not sources of code, fixtures or performance claims:
 - Charikar, [Similarity Estimation Techniques from Rounding Algorithms](https://doi.org/10.1145/509907.509965):
   angular collision probability. The seeded tables, capped probing, membership
   maintenance and reranking here are independent implementations.
+- Robertson and Zaragoza, [The Probabilistic Relevance Framework: BM25 and Beyond](https://doi.org/10.1561/1500000019):
+  saturation and length normalization. MnemoGraph indexes chunks and uses
+  positive log-one-plus IDF and unique query terms.
+- Cormack, Clarke and Buettcher, [Reciprocal Rank Fusion](https://doi.org/10.1145/1571941.1572114):
+  combine rank positions rather than comparing unlike score scales. The seed
+  pass and final channel assembly are separate in MnemoGraph.
