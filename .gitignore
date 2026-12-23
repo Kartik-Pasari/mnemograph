@@ -1,0 +1,49 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local credentials and tools
+.aws/
+.agents/
+.codex/
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.db-lock
+*.db.lock
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite.lock
+*.sqlite3.lock
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Local caches
+.cache/
+models/
+
+# Private development documents
+/AGENTS.md
+/docs/AGENTS.md
+/docs/implementation-spec.md
+/docs/milestones.md

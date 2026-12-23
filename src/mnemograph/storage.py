@@ -1,0 +1,505 @@
+"""Transactional SQLite authority for MnemoGraph M1.
+
+This module deliberately contains persistence contracts only. Graph traversal,
+extraction, indexing and retrieval are later milestones.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import sqlite3
+import struct
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator, Sequence
+
+from .config import DatabaseConfig
+from .types import (
+    ChunkInput, ChunkRecord, DocumentRecord, EmbeddingRecord, EntityRecord,
+    RememberResult, StoreStats,
+)
+
+SCHEMA_VERSION = 1
+
+
+class StorageError(Exception):
+    """Base error for storage failures."""
+
+
+class ValidationError(StorageError, ValueError):
+    """Input violates an explicit storage invariant or bound."""
+
+
+class DatabaseLockError(StorageError):
+    """Another cooperating process owns the database lock."""
+
+
+class DatabaseBusyError(StorageError):
+    """SQLite could not acquire a lock within the configured timeout."""
+
+
+class DatabaseClosedError(StorageError):
+    """An operation was attempted after close()."""
+
+
+class SchemaVersionError(StorageError):
+    """The database is newer than this package understands."""
+
+
+class DocumentNotFoundError(StorageError):
+    """A requested source key or document ID does not exist."""
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key TEXT NOT NULL UNIQUE,
+    raw_text TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    extractor_identity TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1)
+);
+CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    text TEXT NOT NULL,
+    start_offset INTEGER NOT NULL CHECK (start_offset >= 0),
+    end_offset INTEGER NOT NULL CHECK (end_offset >= start_offset),
+    UNIQUE(document_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id, ordinal);
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    normalized_name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS aliases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    normalized_alias TEXT NOT NULL,
+    display_alias TEXT NOT NULL,
+    source_chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_aliases_normalized ON aliases(normalized_alias);
+CREATE TABLE IF NOT EXISTS mentions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    chunk_id INTEGER NOT NULL REFERENCES chunks(id) ON DELETE CASCADE,
+    surface TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK (confidence > 0 AND confidence <= 1),
+    UNIQUE(entity_id, chunk_id, surface)
+);
+CREATE INDEX IF NOT EXISTS idx_mentions_entity ON mentions(entity_id);
+CREATE INDEX IF NOT EXISTS idx_mentions_chunk ON mentions(chunk_id);
+CREATE TABLE IF NOT EXISTS relations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    predicate TEXT NOT NULL,
+    target_entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(source_entity_id, predicate, target_entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_entity_id);
+CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_entity_id);
+CREATE TABLE IF NOT EXISTS relation_evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    relation_id INTEGER NOT NULL REFERENCES relations(id) ON DELETE CASCADE,
+    chunk_id INTEGER NOT NULL REFERENCES chunks(id) ON DELETE CASCADE,
+    confidence REAL NOT NULL CHECK (confidence > 0 AND confidence <= 1),
+    UNIQUE(relation_id, chunk_id)
+);
+CREATE INDEX IF NOT EXISTS idx_relation_evidence_chunk ON relation_evidence(chunk_id);
+CREATE TABLE IF NOT EXISTS embeddings (
+    chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+    model_identity TEXT NOT NULL,
+    dimension INTEGER NOT NULL CHECK (dimension > 0),
+    vector_blob BLOB NOT NULL
+);
+"""
+
+
+class SQLiteMemoryStore:
+    """One cooperating process's synchronous owner for a local SQLite file."""
+
+    def __init__(self, config: DatabaseConfig):
+        self.config = config
+        self._mutex = threading.RLock()
+        self._connection: sqlite3.Connection | None = None
+        self._lock_file = None
+        self._closed = False
+        self._acquire_process_lock()
+        try:
+            self._open()
+        except Exception:
+            self._release_process_lock()
+            raise
+
+    def _acquire_process_lock(self) -> None:
+        if self.config.path == Path(":memory:"):
+            return
+        self.config.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = Path(str(self.config.path) + ".lock")
+        self._lock_file = lock_path.open("a+")
+        try:
+            import fcntl
+            fcntl.flock(self._lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (ImportError, BlockingIOError, OSError) as exc:
+            self._lock_file.close()
+            self._lock_file = None
+            raise DatabaseLockError(f"could not acquire cooperating lock: {lock_path}") from exc
+
+    def _release_process_lock(self) -> None:
+        if self._lock_file is not None:
+            try:
+                import fcntl
+                fcntl.flock(self._lock_file.fileno(), fcntl.LOCK_UN)
+            finally:
+                self._lock_file.close()
+                self._lock_file = None
+
+    def _open(self) -> None:
+        path = ":memory:" if self.config.path == Path(":memory:") else str(self.config.path)
+        connection = sqlite3.connect(
+            path, timeout=self.config.busy_timeout_ms / 1000, isolation_level=None,
+            check_same_thread=False,
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+            connection.close()
+            raise StorageError("SQLite foreign_keys could not be enabled")
+        if path != ":memory:":
+            mode = connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+            if mode not in {"wal", "memory"}:
+                connection.close()
+                raise StorageError(f"unsupported SQLite journal mode: {mode}")
+        connection.execute(f"PRAGMA busy_timeout = {self.config.busy_timeout_ms}")
+        self._connection = connection
+        try:
+            self._migrate()
+        except Exception:
+            connection.close()
+            self._connection = None
+            raise
+
+    def _migrate(self) -> None:
+        connection = self._require_connection()
+        current = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if current > SCHEMA_VERSION:
+            raise SchemaVersionError(
+                f"database schema {current} is newer than supported {SCHEMA_VERSION}"
+            )
+        if current == SCHEMA_VERSION:
+            return
+        # executescript() commits any pending transaction before running its
+        # script. Run the DDL first, then atomically publish the schema marker
+        # and metadata in a separate explicit transaction.
+        connection.executescript(SCHEMA_SQL)
+        with self._transaction():
+            connection.execute("PRAGMA user_version = 1")
+            connection.execute(
+                "INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            )
+            connection.execute("INSERT INTO meta(key, value) VALUES ('data_generation', '0')")
+
+    def _require_connection(self) -> sqlite3.Connection:
+        if self._closed or self._connection is None:
+            raise DatabaseClosedError("store is closed")
+        return self._connection
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        connection = self._require_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+        except sqlite3.OperationalError as exc:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                raise DatabaseBusyError(str(exc)) from exc
+            raise
+        except Exception:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        else:
+            connection.execute("COMMIT")
+
+    def _now(self) -> str:
+        return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+    def _validate_document(
+        self, source_key: str, raw_text: str, chunks: Sequence[ChunkInput], extractor: str
+    ) -> None:
+        if not source_key or len(source_key.encode()) > self.config.max_source_key_bytes:
+            raise ValidationError("source_key must be non-empty and within its byte limit")
+        if not isinstance(raw_text, str) or len(raw_text.encode()) > self.config.max_text_bytes:
+            raise ValidationError("raw_text must be text and within its byte limit")
+        if not extractor:
+            raise ValidationError("extractor_identity must be non-empty")
+        if len(chunks) > self.config.max_chunks_per_document:
+            raise ValidationError("too many chunks")
+        ordinals = [chunk.ordinal for chunk in chunks]
+        if ordinals != list(range(len(chunks))):
+            raise ValidationError("chunks must have contiguous ordinals starting at zero")
+        for chunk in chunks:
+            if (not isinstance(chunk.text, str) or chunk.start_offset < 0
+                    or chunk.end_offset < chunk.start_offset):
+                raise ValidationError("invalid chunk offsets or text")
+            if chunk.end_offset > len(raw_text):
+                raise ValidationError("chunk end_offset exceeds raw_text length")
+
+    def _generation(self, connection: sqlite3.Connection) -> int:
+        row = connection.execute(
+            "SELECT value FROM meta WHERE key = 'data_generation'"
+        ).fetchone()
+        return int(row[0])
+
+    def _bump_generation(self, connection: sqlite3.Connection) -> int:
+        generation = self._generation(connection) + 1
+        connection.execute(
+            "UPDATE meta SET value = ? WHERE key = 'data_generation'", (str(generation),)
+        )
+        return generation
+
+    def remember(
+        self, source_key: str, raw_text: str, chunks: Sequence[ChunkInput],
+        extractor_identity: str = "manual:v1",
+    ) -> RememberResult:
+        """Insert or atomically replace one document; exact repeats are no-ops."""
+        chunks = tuple(chunks)
+        self._validate_document(source_key, raw_text, chunks, extractor_identity)
+        digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                existing = connection.execute(
+                    "SELECT * FROM documents WHERE source_key = ?", (source_key,)
+                ).fetchone()
+                if (existing and existing["content_sha256"] == digest
+                        and existing["extractor_identity"] == extractor_identity):
+                    return RememberResult(
+                        self._document_from_row(connection, existing), False,
+                        self._generation(connection),
+                    )
+                now = self._now()
+                if existing is None:
+                    cursor = connection.execute(
+                        """INSERT INTO documents
+                        (source_key, raw_text, content_sha256, extractor_identity,
+                         created_at, updated_at, revision)
+                        VALUES (?, ?, ?, ?, ?, ?, 1)""",
+                        (source_key, raw_text, digest, extractor_identity, now, now),
+                    )
+                    document_id = int(cursor.lastrowid)
+                    revision = 1
+                else:
+                    document_id = int(existing["id"])
+                    revision = int(existing["revision"]) + 1
+                    connection.execute(
+                        """UPDATE documents SET raw_text=?, content_sha256=?, extractor_identity=?,
+                        updated_at=?, revision=? WHERE id=?""",
+                        (raw_text, digest, extractor_identity, now, revision, document_id),
+                    )
+                    connection.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+                self._insert_chunks(connection, document_id, chunks)
+                generation = self._bump_generation(connection)
+                document = self._document_by_id(connection, document_id)
+                return RememberResult(document, True, generation)
+
+    def _insert_chunks(
+        self, connection: sqlite3.Connection, document_id: int, chunks: Sequence[ChunkInput]
+    ) -> None:
+        connection.executemany(
+            "INSERT INTO chunks(document_id, ordinal, text, start_offset, end_offset) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [(document_id, c.ordinal, c.text, c.start_offset, c.end_offset) for c in chunks],
+        )
+
+    def _document_from_row(
+        self, connection: sqlite3.Connection, row: sqlite3.Row
+    ) -> DocumentRecord:
+        chunks = tuple(
+            self._chunk_from_row(item) for item in connection.execute(
+                "SELECT * FROM chunks WHERE document_id = ? ORDER BY ordinal", (row["id"],)
+            )
+        )
+        return DocumentRecord(
+            row["id"], row["source_key"], row["raw_text"], row["content_sha256"],
+            row["extractor_identity"], row["revision"], row["created_at"],
+            row["updated_at"], chunks,
+        )
+
+    def _document_by_id(self, connection: sqlite3.Connection, document_id: int) -> DocumentRecord:
+        row = connection.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+        if row is None:
+            raise DocumentNotFoundError(str(document_id))
+        return self._document_from_row(connection, row)
+
+    @staticmethod
+    def _chunk_from_row(row: sqlite3.Row) -> ChunkRecord:
+        return ChunkRecord(row["id"], row["document_id"], row["ordinal"], row["text"],
+                           row["start_offset"], row["end_offset"])
+
+    def get_document(self, source_key: str) -> DocumentRecord:
+        with self._mutex:
+            connection = self._require_connection()
+            row = connection.execute(
+                "SELECT * FROM documents WHERE source_key = ?", (source_key,)
+            ).fetchone()
+            if row is None:
+                raise DocumentNotFoundError(source_key)
+            return self._document_from_row(connection, row)
+
+    def delete_document(self, source_key: str) -> int:
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                cursor = connection.execute(
+                    "DELETE FROM documents WHERE source_key = ?", (source_key,)
+                )
+                if cursor.rowcount == 0:
+                    raise DocumentNotFoundError(source_key)
+                return self._bump_generation(connection)
+
+    def create_entity(self, kind: str, canonical_name: str, normalized_name: str) -> EntityRecord:
+        if not kind or not canonical_name or not normalized_name:
+            raise ValidationError("entity fields must be non-empty")
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                cursor = connection.execute(
+                    "INSERT INTO entities(kind, canonical_name, normalized_name) VALUES (?, ?, ?)",
+                    (kind, canonical_name, normalized_name),
+                )
+                self._bump_generation(connection)
+                return EntityRecord(int(cursor.lastrowid), kind, canonical_name, normalized_name)
+
+    def create_relation(self, source_entity_id: int, predicate: str, target_entity_id: int) -> int:
+        """Persist one directed relation; traversal is intentionally not implemented in M1."""
+        if not predicate:
+            raise ValidationError("predicate must be non-empty")
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                try:
+                    cursor = connection.execute(
+                        "INSERT INTO relations(source_entity_id, predicate, target_entity_id) "
+                        "VALUES (?, ?, ?)",
+                        (source_entity_id, predicate, target_entity_id),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValidationError(
+                        "relation violates foreign key or uniqueness constraint"
+                    ) from exc
+                self._bump_generation(connection)
+                return int(cursor.lastrowid)
+
+    def add_mention(self, entity_id: int, chunk_id: int, surface: str, confidence: float) -> int:
+        if not surface or not 0 < confidence <= 1:
+            raise ValidationError("mention surface and confidence are invalid")
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                try:
+                    cursor = connection.execute(
+                        "INSERT INTO mentions(entity_id, chunk_id, surface, confidence) "
+                        "VALUES (?, ?, ?, ?)",
+                        (entity_id, chunk_id, surface, confidence),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValidationError(
+                        "mention violates foreign key or uniqueness constraint"
+                    ) from exc
+                self._bump_generation(connection)
+                return int(cursor.lastrowid)
+
+    def put_embedding(self, embedding: EmbeddingRecord) -> None:
+        values = tuple(float(value) for value in embedding.values)
+        if embedding.dimension != len(values) or embedding.dimension <= 0:
+            raise ValidationError("embedding dimension does not match values")
+        if any(not math.isfinite(value) for value in values):
+            raise ValidationError("embedding contains non-finite values")
+        norm = math.sqrt(sum(value * value for value in values))
+        if not math.isclose(norm, 1.0, rel_tol=1e-4, abs_tol=1e-4):
+            raise ValidationError("embedding must be L2-normalized")
+        try:
+            blob = struct.pack(f"<{embedding.dimension}f", *values)
+        except (OverflowError, struct.error) as exc:
+            raise ValidationError("embedding values cannot be represented as float32") from exc
+        with self._mutex:
+            connection = self._require_connection()
+            with self._transaction():
+                if connection.execute(
+                    "SELECT 1 FROM chunks WHERE id = ?", (embedding.chunk_id,)
+                ).fetchone() is None:
+                    raise DocumentNotFoundError(f"chunk {embedding.chunk_id}")
+                connection.execute(
+                    "INSERT OR REPLACE INTO embeddings "
+                    "(chunk_id, model_identity, dimension, vector_blob) VALUES (?, ?, ?, ?)",
+                    (embedding.chunk_id, embedding.model_identity, embedding.dimension, blob),
+                )
+                self._bump_generation(connection)
+
+    def get_embedding(self, chunk_id: int) -> EmbeddingRecord:
+        with self._mutex:
+            connection = self._require_connection()
+            row = connection.execute(
+                "SELECT * FROM embeddings WHERE chunk_id = ?", (chunk_id,)
+            ).fetchone()
+            if row is None:
+                raise DocumentNotFoundError(f"embedding for chunk {chunk_id}")
+            expected_bytes = row["dimension"] * 4
+            blob = bytes(row["vector_blob"])
+            if len(blob) != expected_bytes:
+                raise StorageError("stored embedding has an invalid byte length")
+            values = struct.unpack(f"<{row['dimension']}f", blob)
+            if any(not math.isfinite(value) for value in values):
+                raise StorageError("stored embedding contains non-finite values")
+            if not math.isclose(math.sqrt(sum(value * value for value in values)), 1.0,
+                               rel_tol=1e-4, abs_tol=1e-4):
+                raise StorageError("stored embedding is not L2-normalized")
+            return EmbeddingRecord(row["chunk_id"], row["model_identity"], row["dimension"], values)
+
+    def stats(self) -> StoreStats:
+        with self._mutex:
+            connection = self._require_connection()
+            counts = {table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                      for table in ("documents", "chunks", "entities", "relations")}
+            return StoreStats(SCHEMA_VERSION, self._generation(connection), counts["documents"],
+                              counts["chunks"], counts["entities"], counts["relations"])
+
+    def close(self) -> None:
+        with self._mutex:
+            if self._closed:
+                return
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None
+            self._closed = True
+            self._release_process_lock()
+
+    def __enter__(self) -> "SQLiteMemoryStore":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
