@@ -1,8 +1,8 @@
 # MnemoGraph
 
-MnemoGraph is a local-first memory and evidence retrieval engine. Milestone 2
-adds bounded, source-backed graph traversal to the transactional SQLite store.
-Graph input is explicit: no text extraction, embeddings or hybrid retrieval yet.
+MnemoGraph is a local-first memory and evidence retrieval engine. Milestone 3
+turns structured assertions or simple developer notes into a source-backed
+SQLite graph with bounded traversal. No embeddings or hybrid retrieval yet.
 
 ## Development
 
@@ -19,7 +19,46 @@ adjacent `.lock` file with an advisory Linux `flock`; the lock does not protect
 against arbitrary external SQLite writers. Every connection enables foreign
 keys, uses explicit transactions, and attempts WAL mode for disk databases.
 
-## Walk a graph
+## Ingest a developer decision
+
+Prefer explicit assertions when the facts are known. Mention keys are local
+to the request. Offsets count characters in the original text starting at zero.
+
+```python
+from pathlib import Path
+from mnemograph import (
+    Assertions,
+    DatabaseConfig,
+    MemoryEngine,
+    Mention,
+    Relation,
+    SQLiteMemoryStore,
+)
+
+with SQLiteMemoryStore(DatabaseConfig(Path(":memory:"))) as store:
+    engine = MemoryEngine(store)
+    text = "Relay uses Cache."
+    facts = Assertions(
+        (Mention("api", "Relay", 0), Mention("db", "Cache", 11)),
+        (Relation("api", "uses", "db", text, 0, 0.9),),
+    )
+    result = engine.remember("design", text, facts)
+    assert not engine.remember("design", text, facts).changed
+    engine.remember("overview", "# Relay")  # no assertions: offline rules
+    relay, cache = store.resolutions("design")
+    assert store.resolutions("overview")[0].entity_id == relay.entity_id
+    walk = store.graph_snapshot().bfs(relay.entity_id)
+    (step,) = walk.path(walk.best[cache.entity_id])
+    assert step.chunk_id == result.document.chunks[0].id
+    print(step.predicate, step.weight)
+```
+
+Passing even empty assertions disables rules. Rules recognize capitalized
+titles and a few statement forms, not arbitrary prose. Use a distinct
+case-sensitive context for homonyms and specify the kind for people.
+See [ingestion decisions and limits](docs/adr-003-ingestion.md).
+
+## Walk a graph with the low-level store
 
 ```python
 from pathlib import Path

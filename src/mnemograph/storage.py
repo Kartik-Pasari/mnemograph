@@ -11,6 +11,10 @@ from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .ingestion import PreparedFacts
 
 from .config import DatabaseConfig
 from .graph import GraphSnapshot
@@ -21,10 +25,11 @@ from .types import (
     EmbeddingRecord,
     EntityRecord,
     RememberResult,
+    Resolution,
     StoreStats,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class StorageError(Exception):
@@ -130,6 +135,43 @@ CREATE TABLE IF NOT EXISTS embeddings (
 """
 
 
+# NULL context distinguishes manually created v1 entities from resolved ones.
+# Keep manual graph nodes and unsupported manual triples legal as in M2.
+INGESTION_SQL = """
+ALTER TABLE entities ADD COLUMN context_key TEXT;
+ALTER TABLE aliases ADD COLUMN kind TEXT;
+ALTER TABLE aliases ADD COLUMN context_key TEXT;
+ALTER TABLE aliases ADD COLUMN decision TEXT;
+ALTER TABLE aliases ADD COLUMN start_offset INTEGER;
+ALTER TABLE relations ADD COLUMN managed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE relation_evidence ADD COLUMN start_offset INTEGER;
+ALTER TABLE relation_evidence ADD COLUMN end_offset INTEGER;
+CREATE INDEX idx_entity_block ON entities(kind, context_key, substr(normalized_name,1,3));
+CREATE INDEX idx_alias_exact ON aliases(kind, context_key, normalized_alias, entity_id);
+CREATE INDEX idx_alias_chunk ON aliases(source_chunk_id);
+CREATE INDEX idx_alias_entity ON aliases(entity_id);
+
+-- Remove source aliases before v1's SET NULL action. Drop support before
+-- mentions so the last mention can see whether an edge still needs its node.
+CREATE TRIGGER remove_chunk_facts BEFORE DELETE ON chunks BEGIN
+    DELETE FROM aliases WHERE source_chunk_id=OLD.id;
+    DELETE FROM relation_evidence WHERE chunk_id=OLD.id;
+    DELETE FROM mentions WHERE chunk_id=OLD.id;
+END;
+CREATE TRIGGER prune_relation AFTER DELETE ON relation_evidence BEGIN
+    DELETE FROM relations WHERE id=OLD.relation_id AND managed=1
+        AND NOT EXISTS (SELECT 1 FROM relation_evidence WHERE relation_id=OLD.relation_id);
+END;
+CREATE TRIGGER prune_entity AFTER DELETE ON mentions BEGIN
+    DELETE FROM entities WHERE id=OLD.entity_id AND context_key IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mentions WHERE entity_id=OLD.entity_id)
+        AND NOT EXISTS (SELECT 1 FROM aliases WHERE entity_id=OLD.entity_id)
+        AND NOT EXISTS (SELECT 1 FROM relations WHERE source_entity_id=OLD.entity_id)
+        AND NOT EXISTS (SELECT 1 FROM relations WHERE target_entity_id=OLD.entity_id);
+END;
+"""
+
+
 class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     """One cooperating process's synchronous owner for a local SQLite file."""
 
@@ -154,6 +196,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         self._lock_file = lock_path.open("a+")
         try:
             import fcntl
+
             fcntl.flock(self._lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except (ImportError, BlockingIOError, OSError) as exc:
             self._lock_file.close()
@@ -164,6 +207,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         if self._lock_file is not None:
             try:
                 import fcntl
+
                 fcntl.flock(self._lock_file.fileno(), fcntl.LOCK_UN)
             finally:
                 self._lock_file.close()
@@ -172,7 +216,9 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     def _open(self) -> None:
         path = ":memory:" if self.config.path == Path(":memory:") else str(self.config.path)
         connection = sqlite3.connect(
-            path, timeout=self.config.busy_timeout_ms / 1000, isolation_level=None,
+            path,
+            timeout=self.config.busy_timeout_ms / 1000,
+            isolation_level=None,
             check_same_thread=False,
         )
         connection.row_factory = sqlite3.Row
@@ -203,16 +249,21 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             )
         if current == SCHEMA_VERSION:
             return
-        # executescript() commits any pending transaction before running its
-        # script. Run the DDL first, then atomically publish the schema marker
-        # and metadata in a separate explicit transaction.
-        connection.executescript(SCHEMA_SQL)
-        with self._transaction():
-            connection.execute("PRAGMA user_version = 1")
+        # executescript commits any prior transaction, so BEGIN inside the script.
+        base = SCHEMA_SQL if current == 0 else ""
+        try:
+            connection.executescript("BEGIN IMMEDIATE;\n" + base + INGESTION_SQL)
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.execute(
-                "INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
             )
-            connection.execute("INSERT INTO meta(key, value) VALUES ('data_generation', '0')")
+            connection.execute("INSERT OR IGNORE INTO meta VALUES ('data_generation', '0')")
+            connection.execute("COMMIT")
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
 
     def _require_connection(self) -> sqlite3.Connection:
         if self._closed or self._connection is None:
@@ -225,29 +276,35 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         try:
             connection.execute("BEGIN IMMEDIATE")
             yield connection
+            connection.execute("COMMIT")
         except sqlite3.OperationalError as exc:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                 raise DatabaseBusyError(str(exc)) from exc
             raise
-        except Exception:
+        except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
-        else:
-            connection.execute("COMMIT")
 
     def _now(self) -> str:
         return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
-    def _validate_document(
-        self, source_key: str, raw_text: str, chunks: Sequence[ChunkInput], extractor: str
-    ) -> None:
-        if not source_key or len(source_key.encode()) > self.config.max_source_key_bytes:
+    def _validate_source(self, source_key: str, raw_text: str) -> None:
+        if (
+            not isinstance(source_key, str)
+            or not source_key
+            or len(source_key.encode()) > self.config.max_source_key_bytes
+        ):
             raise ValidationError("source_key must be non-empty and within its byte limit")
         if not isinstance(raw_text, str) or len(raw_text.encode()) > self.config.max_text_bytes:
             raise ValidationError("raw_text must be text and within its byte limit")
+
+    def _validate_document(
+        self, source_key: str, raw_text: str, chunks: Sequence[ChunkInput], extractor: str
+    ) -> None:
+        self._validate_source(source_key, raw_text)
         if not extractor:
             raise ValidationError("extractor_identity must be non-empty")
         if len(chunks) > self.config.max_chunks_per_document:
@@ -256,16 +313,17 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         if ordinals != list(range(len(chunks))):
             raise ValidationError("chunks must have contiguous ordinals starting at zero")
         for chunk in chunks:
-            if (not isinstance(chunk.text, str) or chunk.start_offset < 0
-                    or chunk.end_offset < chunk.start_offset):
+            if (
+                not isinstance(chunk.text, str)
+                or chunk.start_offset < 0
+                or chunk.end_offset < chunk.start_offset
+            ):
                 raise ValidationError("invalid chunk offsets or text")
             if chunk.end_offset > len(raw_text):
                 raise ValidationError("chunk end_offset exceeds raw_text length")
 
     def _generation(self, connection: sqlite3.Connection) -> int:
-        row = connection.execute(
-            "SELECT value FROM meta WHERE key = 'data_generation'"
-        ).fetchone()
+        row = connection.execute("SELECT value FROM meta WHERE key = 'data_generation'").fetchone()
         return int(row[0])
 
     def _bump_generation(self, connection: sqlite3.Connection) -> int:
@@ -276,11 +334,23 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         return generation
 
     def remember(
-        self, source_key: str, raw_text: str, chunks: Sequence[ChunkInput],
+        self,
+        source_key: str,
+        raw_text: str,
+        chunks: Sequence[ChunkInput],
         extractor_identity: str = "manual:v1",
     ) -> RememberResult:
         """Insert or atomically replace one document; exact repeats are no-ops."""
-        chunks = tuple(chunks)
+        return self._remember(source_key, raw_text, tuple(chunks), extractor_identity)
+
+    def _remember(
+        self,
+        source_key: str,
+        raw_text: str,
+        chunks: tuple[ChunkInput, ...],
+        extractor_identity: str,
+        facts: PreparedFacts | None = None,
+    ) -> RememberResult:
         self._validate_document(source_key, raw_text, chunks, extractor_identity)
         digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         with self._mutex:
@@ -289,10 +359,14 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 existing = connection.execute(
                     "SELECT * FROM documents WHERE source_key = ?", (source_key,)
                 ).fetchone()
-                if (existing and existing["content_sha256"] == digest
-                        and existing["extractor_identity"] == extractor_identity):
+                if (
+                    existing
+                    and existing["content_sha256"] == digest
+                    and existing["extractor_identity"] == extractor_identity
+                ):
                     return RememberResult(
-                        self._document_from_row(connection, existing), False,
+                        self._document_from_row(connection, existing),
+                        False,
                         self._generation(connection),
                     )
                 now = self._now()
@@ -316,8 +390,10 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     )
                     connection.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
                 self._insert_chunks(connection, document_id, chunks)
-                generation = self._bump_generation(connection)
                 document = self._document_by_id(connection, document_id)
+                if facts is not None:
+                    facts.write(connection, document.chunks)
+                generation = self._bump_generation(connection)
                 return RememberResult(document, True, generation)
 
     def _insert_chunks(
@@ -333,14 +409,21 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         self, connection: sqlite3.Connection, row: sqlite3.Row
     ) -> DocumentRecord:
         chunks = tuple(
-            self._chunk_from_row(item) for item in connection.execute(
+            self._chunk_from_row(item)
+            for item in connection.execute(
                 "SELECT * FROM chunks WHERE document_id = ? ORDER BY ordinal", (row["id"],)
             )
         )
         return DocumentRecord(
-            row["id"], row["source_key"], row["raw_text"], row["content_sha256"],
-            row["extractor_identity"], row["revision"], row["created_at"],
-            row["updated_at"], chunks,
+            row["id"],
+            row["source_key"],
+            row["raw_text"],
+            row["content_sha256"],
+            row["extractor_identity"],
+            row["revision"],
+            row["created_at"],
+            row["updated_at"],
+            chunks,
         )
 
     def _document_by_id(self, connection: sqlite3.Connection, document_id: int) -> DocumentRecord:
@@ -351,8 +434,14 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
 
     @staticmethod
     def _chunk_from_row(row: sqlite3.Row) -> ChunkRecord:
-        return ChunkRecord(row["id"], row["document_id"], row["ordinal"], row["text"],
-                           row["start_offset"], row["end_offset"])
+        return ChunkRecord(
+            row["id"],
+            row["document_id"],
+            row["ordinal"],
+            row["text"],
+            row["start_offset"],
+            row["end_offset"],
+        )
 
     def get_document(self, source_key: str) -> DocumentRecord:
         with self._mutex:
@@ -363,6 +452,19 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             if row is None:
                 raise DocumentNotFoundError(source_key)
             return self._document_from_row(connection, row)
+
+    def resolutions(self, source_key: str) -> tuple[Resolution, ...]:
+        """Return source-backed decisions in chunk and mention order."""
+        with self._mutex:
+            rows = self._require_connection().execute(
+                """SELECT a.entity_id, c.id, a.display_alias, a.start_offset, a.decision
+                   FROM documents d JOIN chunks c ON c.document_id=d.id
+                   JOIN aliases a ON a.source_chunk_id=c.id
+                   WHERE d.source_key=? AND a.decision IS NOT NULL
+                   ORDER BY c.ordinal, a.start_offset, a.id""",
+                (source_key,),
+            )
+            return tuple(Resolution(*row) for row in rows)
 
     def delete_document(self, source_key: str) -> int:
         with self._mutex:
@@ -479,9 +581,12 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         with self._mutex:
             connection = self._require_connection()
             with self._transaction():
-                if connection.execute(
-                    "SELECT 1 FROM chunks WHERE id = ?", (embedding.chunk_id,)
-                ).fetchone() is None:
+                if (
+                    connection.execute(
+                        "SELECT 1 FROM chunks WHERE id = ?", (embedding.chunk_id,)
+                    ).fetchone()
+                    is None
+                ):
                     raise DocumentNotFoundError(f"chunk {embedding.chunk_id}")
                 connection.execute(
                     "INSERT OR REPLACE INTO embeddings "
@@ -505,18 +610,27 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             values = struct.unpack(f"<{row['dimension']}f", blob)
             if any(not math.isfinite(value) for value in values):
                 raise StorageError("stored embedding contains non-finite values")
-            if not math.isclose(math.sqrt(sum(value * value for value in values)), 1.0,
-                               rel_tol=1e-4, abs_tol=1e-4):
+            if not math.isclose(
+                math.sqrt(sum(value * value for value in values)), 1.0, rel_tol=1e-4, abs_tol=1e-4
+            ):
                 raise StorageError("stored embedding is not L2-normalized")
             return EmbeddingRecord(row["chunk_id"], row["model_identity"], row["dimension"], values)
 
     def stats(self) -> StoreStats:
         with self._mutex:
             connection = self._require_connection()
-            counts = {table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                      for table in ("documents", "chunks", "entities", "relations")}
-            return StoreStats(SCHEMA_VERSION, self._generation(connection), counts["documents"],
-                              counts["chunks"], counts["entities"], counts["relations"])
+            counts = {
+                table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("documents", "chunks", "entities", "relations")
+            }
+            return StoreStats(
+                SCHEMA_VERSION,
+                self._generation(connection),
+                counts["documents"],
+                counts["chunks"],
+                counts["entities"],
+                counts["relations"],
+            )
 
     def close(self) -> None:
         with self._mutex:
@@ -535,4 +649,3 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         # Best effort only: construction may have failed partway through.
         with suppress(Exception):
             self.close()
-

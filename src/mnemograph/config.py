@@ -22,4 +22,3 @@ class DatabaseConfig:
             raise ValueError("input limits must be positive")
         if self.max_chunks_per_document <= 0:
             raise ValueError("max_chunks_per_document must be positive")
-

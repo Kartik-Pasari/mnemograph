@@ -24,18 +24,36 @@ def chunks_for(text: str) -> tuple[ChunkInput, ...]:
 
 def test_creates_schema_with_foreign_keys_and_expected_indexes(store):
     assert store._connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 1
-    tables = {row[0] for row in store._connection.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table'"
-    )}
-    assert {"meta", "documents", "chunks", "entities", "aliases", "mentions",
-            "relations", "relation_evidence", "embeddings"} <= tables
-    indexes = {row[0] for row in store._connection.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'index'"
-    )}
+    assert store._connection.execute("PRAGMA user_version").fetchone()[0] == 2
+    tables = {
+        row[0]
+        for row in store._connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
     assert {
-        "idx_chunks_document", "idx_mentions_entity", "idx_mentions_chunk",
-        "idx_relations_source", "idx_relations_target", "idx_relation_evidence_chunk",
+        "meta",
+        "documents",
+        "chunks",
+        "entities",
+        "aliases",
+        "mentions",
+        "relations",
+        "relation_evidence",
+        "embeddings",
+    } <= tables
+    indexes = {
+        row[0]
+        for row in store._connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
+    }
+    assert {
+        "idx_chunks_document",
+        "idx_alias_exact",
+        "idx_entity_block",
+        "idx_alias_chunk",
+        "idx_mentions_entity",
+        "idx_mentions_chunk",
+        "idx_relations_source",
+        "idx_relations_target",
+        "idx_relation_evidence_chunk",
     } <= indexes
 
 
@@ -154,4 +172,3 @@ def test_newer_schema_is_rejected(tmp_path):
     connection.close()
     with pytest.raises(StorageError):
         SQLiteMemoryStore(DatabaseConfig(path))
-

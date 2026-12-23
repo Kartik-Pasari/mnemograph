@@ -66,3 +66,11 @@ class StoreStats:
     entities: int
     relations: int
 
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    entity_id: int
+    chunk_id: int
+    surface: str
+    start_offset: int
+    decision: str

@@ -12,4 +12,3 @@ def store(tmp_path: Path):
         yield instance
     finally:
         instance.close()
-

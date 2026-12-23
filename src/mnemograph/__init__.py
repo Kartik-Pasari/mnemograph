@@ -1,6 +1,8 @@
 """MnemoGraph's local-first memory storage foundation."""
 
 from .config import DatabaseConfig
+from .extraction import Assertions, Mention, Relation, RuleExtractor
+from .ingestion import ChunkConfig, MemoryEngine, chunk_text
 from .storage import (
     DatabaseBusyError,
     DatabaseClosedError,
@@ -18,13 +20,33 @@ from .types import (
     EmbeddingRecord,
     EntityRecord,
     RememberResult,
+    Resolution,
     StoreStats,
 )
 
 __all__ = [
-    "ChunkInput", "ChunkRecord", "DatabaseBusyError", "DatabaseClosedError",
-    "DatabaseConfig", "DatabaseLockError", "DocumentNotFoundError", "DocumentRecord",
-    "EmbeddingRecord", "EntityRecord", "RememberResult", "SQLiteMemoryStore",
-    "SchemaVersionError", "StorageError", "StoreStats", "ValidationError",
+    "Assertions",
+    "ChunkConfig",
+    "ChunkInput",
+    "ChunkRecord",
+    "DatabaseBusyError",
+    "DatabaseClosedError",
+    "DatabaseConfig",
+    "DatabaseLockError",
+    "DocumentNotFoundError",
+    "DocumentRecord",
+    "EmbeddingRecord",
+    "EntityRecord",
+    "MemoryEngine",
+    "Mention",
+    "Relation",
+    "RememberResult",
+    "Resolution",
+    "RuleExtractor",
+    "SQLiteMemoryStore",
+    "SchemaVersionError",
+    "StorageError",
+    "StoreStats",
+    "ValidationError",
+    "chunk_text",
 ]
-

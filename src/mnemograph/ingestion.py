@@ -1,0 +1,286 @@
+"""Prepare bounded source-backed assertions, then persist them with their document."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+from bisect import bisect_left, bisect_right
+from dataclasses import asdict, dataclass
+
+from .entities import normalize, resolve
+from .extraction import (
+    MAX_MENTIONS,
+    MAX_RELATIONS,
+    PREDICATES,
+    Assertions,
+    Extractor,
+    Mention,
+    Relation,
+    RuleExtractor,
+)
+from .storage import SQLiteMemoryStore, ValidationError
+from .types import ChunkInput, ChunkRecord, RememberResult
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkConfig:
+    size: int = 150
+    overlap: int = 20
+
+    def __post_init__(self) -> None:
+        if type(self.size) is not int or not 1 <= self.size <= 180:
+            raise ValidationError("chunk size must be 1..180")
+        if type(self.overlap) is not int or not 0 <= self.overlap <= self.size // 2:
+            raise ValidationError("overlap must be at most half the window")
+
+
+def chunk_text(
+    text: str, config: ChunkConfig = ChunkConfig(), *, limit: int = 10_000
+) -> tuple[ChunkInput, ...]:
+    """Bound the pending window, even on unbroken input or enormous whitespace gaps."""
+    chunks = []
+    window: list[tuple[int, int]] = []
+
+    def emit(count: int) -> None:
+        if len(chunks) >= limit:
+            raise ValidationError("too many chunks")
+        start, end = window[0][0], window[count - 1][1]
+        chunks.append(ChunkInput(len(chunks), text[start:end], start, end))
+
+    for token in re.finditer(r"\S{1,128}", text):
+        if window and token.end() - window[0][0] > 4096:
+            emit(len(window))
+            window.clear()
+        if len(window) == config.size:
+            # Prefer a late paragraph break, then a sentence end, then a hard cut.
+            cut = config.size
+            sentence = None
+            for i in range(config.size, config.size // 2, -1):
+                end = window[i - 1][1]
+                following = window[i][0] if i < config.size else token.start()
+                if text.count("\n", end, following) >= 2:
+                    cut = i
+                    break
+                if sentence is None and text[end - 1] in ".!?":
+                    sentence = i
+            else:
+                cut = sentence or config.size
+            emit(cut)
+            del window[: cut - config.overlap]
+        window.append(token.span())
+    if window:
+        emit(len(window))
+    return tuple(chunks)
+
+
+def _label(value: str, limit: int = 128) -> None:
+    if not isinstance(value, str) or len(value) > limit or not normalize(value) or "\x00" in value:
+        raise ValidationError("invalid or oversized label")
+
+
+def _span(text: str, start: int, quote: str, confidence: float) -> int:
+    if type(confidence) not in (int, float) or not 0 < confidence <= 1:
+        raise ValidationError("confidence must be in (0, 1]")
+    if type(start) is not int or start < 0 or not text.startswith(quote, start):
+        raise ValidationError("evidence does not match the source")
+    return start + len(quote)
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedFacts:
+    mentions: tuple[tuple[Mention, range], ...]
+    relations: tuple[tuple[Relation, range], ...]
+
+    def write(self, db: sqlite3.Connection, chunks: tuple[ChunkRecord, ...]) -> None:
+        ids: dict[str, int] = {}
+        primary = {m.key: m for m, _ in self.mentions if m.alias_of is None}
+        names = {normalize(m.surface) for m, _ in self.mentions}
+        for mention, ordinals in self.mentions:
+            if mention.alias_of is not None:
+                entity, decision = ids[mention.alias_of], "asserted"
+            else:
+                entity, decision = resolve(db, mention, names)
+            ids[mention.key] = entity
+            for ordinal in ordinals:
+                chunk = chunks[ordinal].id
+                db.execute(
+                    """INSERT INTO aliases(entity_id, normalized_alias, display_alias,
+                       source_chunk_id, kind, context_key, decision, start_offset)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        entity,
+                        normalize(mention.surface),
+                        mention.surface,
+                        chunk,
+                        normalize(mention.kind),
+                        mention.context,
+                        decision,
+                        mention.start,
+                    ),
+                )
+                db.execute(
+                    """INSERT INTO mentions(entity_id, chunk_id, surface, confidence)
+                       VALUES (?, ?, ?, ?) ON CONFLICT(entity_id, chunk_id, surface)
+                       DO UPDATE SET confidence=max(confidence, excluded.confidence)""",
+                    (entity, chunk, mention.surface, mention.confidence),
+                )
+        for relation, ordinals in self.relations:
+            triple = ids[relation.source], relation.predicate, ids[relation.target]
+            if triple[0] == triple[2] and relation.source in primary and relation.target in primary:
+                left, right = primary[relation.source], primary[relation.target]
+                if normalize(left.surface) != normalize(right.surface):
+                    raise ValidationError(
+                        "distinct endpoints resolved to one ID; supply context or alias_of"
+                    )
+            db.execute(
+                """INSERT INTO relations(source_entity_id, predicate, target_entity_id, managed)
+                   VALUES (?, ?, ?, 1) ON CONFLICT DO NOTHING""",
+                triple,
+            )
+            relation_id = db.execute(
+                """SELECT id FROM relations WHERE source_entity_id=? AND predicate=?
+                   AND target_entity_id=?""",
+                triple,
+            ).fetchone()[0]
+            for ordinal in ordinals:
+                db.execute(
+                    """INSERT INTO relation_evidence
+                       (relation_id, chunk_id, confidence, start_offset, end_offset)
+                       VALUES (?, ?, ?, ?, ?) ON CONFLICT(relation_id, chunk_id)
+                       DO UPDATE SET confidence=excluded.confidence,
+                       start_offset=excluded.start_offset, end_offset=excluded.end_offset
+                       WHERE excluded.confidence > confidence""",
+                    (
+                        relation_id,
+                        chunks[ordinal].id,
+                        relation.confidence,
+                        relation.start,
+                        relation.start + len(relation.quote),
+                    ),
+                )
+
+
+def prepare(
+    text: str, chunks: tuple[ChunkInput, ...], facts: Assertions, *, structured: bool
+) -> PreparedFacts:
+    if (
+        not isinstance(facts, Assertions)
+        or not isinstance(facts.mentions, tuple)
+        or not isinstance(facts.relations, tuple)
+        or len(facts.mentions) > MAX_MENTIONS
+        or len(facts.relations) > MAX_RELATIONS
+    ):
+        raise ValidationError("malformed or oversized assertions")
+    starts = [c.start_offset for c in chunks]
+    ends = [c.end_offset for c in chunks]
+
+    def containing(start: int, end: int) -> range:
+        ordinals = range(bisect_left(ends, end), bisect_right(starts, start))
+        if not ordinals:
+            raise ValidationError("evidence must fit inside a chunk")
+        return ordinals
+
+    by_key: dict[str, Mention] = {}
+    mentions = []
+    for m in facts.mentions:
+        if not isinstance(m, Mention):
+            raise ValidationError("invalid mention")
+        _label(m.key)
+        _label(m.kind, 48)
+        _label(m.surface)
+        if m.context != "":
+            _label(m.context)
+        if m.alias_of is not None:
+            if not structured:
+                raise ValidationError("only structured inputs can assert aliases")
+            _label(m.alias_of)
+        if m.key in by_key or len(normalize(m.surface)) > 128:
+            raise ValidationError("duplicate mention key or oversized normalized name")
+        end = _span(text, m.start, m.surface, m.confidence)
+        by_key[m.key] = m
+        mentions.append((m, containing(m.start, end)))
+    for m in by_key.values():
+        if m.alias_of is not None:
+            primary = by_key.get(m.alias_of)
+            if (
+                not primary
+                or primary.alias_of is not None
+                or primary.context != m.context
+                or normalize(primary.kind) != normalize(m.kind)
+            ):
+                raise ValidationError("invalid alias reference or incompatible identity")
+
+    relations = []
+    for r in facts.relations:
+        if not isinstance(r, Relation):
+            raise ValidationError("invalid relation")
+        _label(r.source)
+        _label(r.target)
+        _label(r.predicate)
+        _label(r.quote, 4096)
+        if r.predicate not in PREDICATES:
+            raise ValidationError("unsupported predicate")
+        end = _span(text, r.start, r.quote, r.confidence)
+        for key in (r.source, r.target):
+            endpoint = by_key.get(key)
+            if (
+                not endpoint
+                or endpoint.start < r.start
+                or endpoint.start + len(endpoint.surface) > end
+            ):
+                raise ValidationError("quote must contain both referenced endpoints")
+        relations.append((r, containing(r.start, end)))
+
+    mentions.sort(key=lambda pair: (pair[0].alias_of is not None, pair[0].start, pair[0].key))
+    relations.sort(
+        key=lambda pair: (
+            pair[0].start,
+            pair[0].source,
+            pair[0].predicate,
+            pair[0].target,
+            pair[0].quote,
+            pair[0].confidence,
+        )
+    )
+    return PreparedFacts(tuple(mentions), tuple(relations))
+
+
+class MemoryEngine:
+    """Ingest through an existing store; the caller owns the store lifetime."""
+
+    def __init__(
+        self,
+        store: SQLiteMemoryStore,
+        *,
+        chunking: ChunkConfig = ChunkConfig(),
+        extractor: Extractor | None = None,
+    ):
+        self.store = store
+        self.chunking = chunking
+        self.extractor = RuleExtractor() if extractor is None else extractor
+
+    def remember(
+        self, source_key: str, text: str, assertions: Assertions | None = None
+    ) -> RememberResult:
+        mode = "structured:v1" if assertions is not None else self.extractor.identity
+        _label(mode)
+        self.store._validate_source(source_key, text)
+        chunks = chunk_text(text, self.chunking, limit=self.store.config.max_chunks_per_document)
+        structured = assertions is not None
+        if assertions is None:
+            assertions = self.extractor.extract(text)
+        prepared = prepare(text, chunks, assertions, structured=structured)
+
+        def canonical_fact(fact: Mention | Relation) -> dict:
+            return {**asdict(fact), "confidence": float(fact.confidence)}
+
+        payload = {
+            "chunking": asdict(self.chunking),
+            "mentions": [canonical_fact(m) for m, _ in prepared.mentions],
+            "relations": [canonical_fact(r) for r, _ in prepared.relations],
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        identity = f"{mode}:ingest-v1:" + hashlib.sha256(canonical.encode()).hexdigest()
+        return self.store._remember(source_key, text, chunks, identity, prepared)
