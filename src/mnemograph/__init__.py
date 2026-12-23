@@ -15,8 +15,8 @@ from .types import (
     ChunkInput,
     ChunkRecord,
     DocumentRecord,
-    EntityRecord,
     EmbeddingRecord,
+    EntityRecord,
     RememberResult,
     StoreStats,
 )

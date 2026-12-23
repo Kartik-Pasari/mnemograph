@@ -1,26 +1,27 @@
-"""Transactional SQLite authority for MnemoGraph M1.
-
-This module deliberately contains persistence contracts only. Graph traversal,
-extraction, indexing and retrieval are later milestones.
-"""
+"""Transactional SQLite authority and committed graph snapshot reads."""
 
 from __future__ import annotations
 
 import hashlib
 import math
-import os
 import sqlite3
 import struct
 import threading
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, Sequence
 
 from .config import DatabaseConfig
+from .graph import GraphSnapshot
 from .types import (
-    ChunkInput, ChunkRecord, DocumentRecord, EmbeddingRecord, EntityRecord,
-    RememberResult, StoreStats,
+    ChunkInput,
+    ChunkRecord,
+    DocumentRecord,
+    EmbeddingRecord,
+    EntityRecord,
+    RememberResult,
+    StoreStats,
 )
 
 SCHEMA_VERSION = 1
@@ -129,7 +130,7 @@ CREATE TABLE IF NOT EXISTS embeddings (
 """
 
 
-class SQLiteMemoryStore:
+class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
     """One cooperating process's synchronous owner for a local SQLite file."""
 
     def __init__(self, config: DatabaseConfig):
@@ -388,7 +389,7 @@ class SQLiteMemoryStore:
                 return EntityRecord(int(cursor.lastrowid), kind, canonical_name, normalized_name)
 
     def create_relation(self, source_entity_id: int, predicate: str, target_entity_id: int) -> int:
-        """Persist one directed relation; traversal is intentionally not implemented in M1."""
+        """Persist a directed relation; it is traversable only with evidence."""
         if not predicate:
             raise ValidationError("predicate must be non-empty")
         with self._mutex:
@@ -406,6 +407,42 @@ class SQLiteMemoryStore:
                     ) from exc
                 self._bump_generation(connection)
                 return int(cursor.lastrowid)
+
+    def add_relation_evidence(self, relation_id: int, chunk_id: int, confidence: float) -> int:
+        """Attach one distinct supporting chunk to a relation."""
+        if not 0 < confidence <= 1:
+            raise ValidationError("relation confidence must be in (0, 1]")
+        with self._mutex, self._transaction() as connection:
+            try:
+                cursor = connection.execute(
+                    "INSERT INTO relation_evidence(relation_id, chunk_id, confidence) "
+                    "VALUES (?, ?, ?)",
+                    (relation_id, chunk_id, confidence),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise ValidationError("duplicate or missing relation/chunk") from exc
+            self._bump_generation(connection)
+            return int(cursor.lastrowid)
+
+    def graph_snapshot(self) -> GraphSnapshot:
+        """Materialize one generation under the owner lock; never cache a partial build."""
+        with self._mutex:
+            connection = self._require_connection()
+            if connection.in_transaction:
+                raise StorageError("cannot snapshot uncommitted graph data")
+            return GraphSnapshot(
+                self._generation(connection),
+                (row[0] for row in connection.execute("SELECT id FROM entities")),
+                connection.execute(
+                    """SELECT r.id, r.source_entity_id, r.predicate, r.target_entity_id,
+                              e.chunk_id, e.confidence
+                       FROM relations r JOIN relation_evidence e ON r.id = e.relation_id"""
+                ),
+                connection.execute(
+                    """SELECT entity_id, chunk_id, MAX(confidence)
+                       FROM mentions GROUP BY entity_id, chunk_id"""
+                ),
+            )
 
     def add_mention(self, entity_id: int, chunk_id: int, surface: str, confidence: float) -> int:
         if not surface or not 0 < confidence <= 1:
@@ -491,15 +528,11 @@ class SQLiteMemoryStore:
             self._closed = True
             self._release_process_lock()
 
-    def __enter__(self) -> "SQLiteMemoryStore":
-        return self
-
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
 
     def __del__(self) -> None:
-        try:
+        # Best effort only: construction may have failed partway through.
+        with suppress(Exception):
             self.close()
-        except Exception:
-            pass
 
