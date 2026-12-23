@@ -8,6 +8,11 @@ import re
 import sqlite3
 from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .embeddings import EmbeddingProvider
+    from .vector import LSHConfig, SearchResult, VectorIndex
 
 from .entities import normalize, resolve
 from .extraction import (
@@ -20,7 +25,7 @@ from .extraction import (
     Relation,
     RuleExtractor,
 )
-from .storage import SQLiteMemoryStore, ValidationError
+from .storage import SQLiteMemoryStore, StorageError, ValidationError
 from .types import ChunkInput, ChunkRecord, RememberResult
 
 
@@ -256,8 +261,17 @@ class MemoryEngine:
         *,
         chunking: ChunkConfig = ChunkConfig(),
         extractor: Extractor | None = None,
+        provider: EmbeddingProvider | None = None,
+        lsh: LSHConfig | None = None,
     ):
         self.store = store
+        self._provider = provider
+        self._lsh = lsh
+        self._index: VectorIndex | None = None
+        if provider is not None:
+            self._model = provider.identity
+            with store._mutex:
+                self._snapshot()
         self.chunking = chunking
         self.extractor = RuleExtractor() if extractor is None else extractor
 
@@ -283,4 +297,41 @@ class MemoryEngine:
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         identity = f"{mode}:ingest-v1:" + hashlib.sha256(canonical.encode()).hexdigest()
-        return self.store._remember(source_key, text, chunks, identity, prepared)
+        with self.store._mutex:
+            self._check_provider()
+            return self.store._remember(
+                source_key, text, chunks, identity, prepared, self._provider
+            )
+
+    def _check_provider(self) -> None:
+        if self._provider is not None and self._provider.identity != self._model:
+            raise ValidationError("embedding identity changed")
+
+    def _snapshot(self) -> VectorIndex:
+        """Under the owner lock, publish only a complete committed generation."""
+        from .vector import LSHConfig, VectorIndex
+
+        db = self.store._require_connection()
+        if db.in_transaction:
+            raise StorageError("cannot search uncommitted vectors")
+        generation = self.store._generation(db)
+        if self._index is None or self._index.generation != generation:
+            index = VectorIndex(self._model.dimension, self._lsh or LSHConfig())
+            for record in self.store._embedding_rows(self._model.key, self._model.dimension):
+                index.insert(record.chunk_id, record.values)
+            index.generation = generation
+            self._index = index
+        return self._index
+
+    def search_dense(
+        self, query: str, k: int = 5, *, use_ann: bool = False, exact_fallback: bool = False
+    ) -> SearchResult:
+        if self._provider is None:
+            raise ValidationError("dense search requires an explicit embedding provider")
+        from .embeddings import encode
+
+        with self.store._mutex:
+            self._check_provider()
+            index = self._snapshot()
+            vector = encode(self._provider, [query])[0]
+            return index.search(vector, k, use_ann=use_ann, exact_fallback=exact_fallback)

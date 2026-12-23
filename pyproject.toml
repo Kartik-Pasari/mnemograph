@@ -13,7 +13,11 @@ authors = [{name = "MnemoGraph contributors"}]
 dependencies = []
 
 [project.optional-dependencies]
+vector = ["numpy==2.2.6"]
+model = ["numpy==2.2.6", "sentence-transformers==5.1.2", "transformers==4.57.3"]
 dev = [
+  "numpy==2.2.6",
+  "ruff==0.17.8",
   "pytest>=8.0,<9.0",
 ]
 

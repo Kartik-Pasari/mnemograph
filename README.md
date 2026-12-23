@@ -1,8 +1,9 @@
 # MnemoGraph
 
-MnemoGraph is a local-first memory and evidence retrieval engine. Milestone 3
-turns structured assertions or simple developer notes into a source-backed
-SQLite graph with bounded traversal. No embeddings or hybrid retrieval yet.
+MnemoGraph is a local-first memory and evidence retrieval engine. Milestone 4
+adds optional local embeddings, exact cosine search and bounded approximate
+search over the same chunk IDs used by the source-backed SQLite graph.
+Dense and graph retrieval are separate; no hybrid ranking yet.
 
 ## Development
 
@@ -89,3 +90,50 @@ The one-hop entity score is 0.70 × 0.9 = 0.63. The supporting chunk scores
 0.63 × 0.9 = 0.567. These are ranking heuristics, not probabilities or proof.
 Rebuild the snapshot after changes; it describes its recorded generation only.
 See [graph decisions](docs/adr-002-graph.md) and [references](docs/references.md).
+
+## Search chunks locally (optional)
+
+The dev extra includes NumPy and Ruff, not model packages or weights.
+Use `.[vector]` for just NumPy and the low-level vector index. For the real
+English-oriented MiniLM encoder, install CPU PyTorch first and explicitly
+download the pinned Apache-2.0 model to the Hugging Face cache. Only the
+installation and download steps below need network access.
+
+```bash
+.venv/bin/python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python -m pip install -e '.[model]'
+HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 .venv/bin/python - <<'PY'
+from huggingface_hub import snapshot_download
+from mnemograph.embeddings import MiniLM
+
+snapshot_download(MiniLM.identity.model_id, revision=MiniLM.identity.revision,
+                  allow_patterns=["*.json", "vocab.txt", "model.safetensors"])
+PY
+export HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+.venv/bin/python bench/model_smoke.py
+.venv/bin/python bench/ann_smoke.py
+```
+
+For a venv managed by uv without pip, use `uv pip install` instead of
+`.venv/bin/python -m pip install`. The smoke deliberately tests an over-limit
+input; a tokenizer length warning before rejection is expected.
+
+```python
+from pathlib import Path
+from mnemograph import DatabaseConfig, MemoryEngine, SQLiteMemoryStore
+from mnemograph.embeddings import MiniLM
+
+with SQLiteMemoryStore(DatabaseConfig(Path(":memory:"))) as store:
+    engine = MemoryEngine(store, provider=MiniLM())
+    engine.remember("design", "Relay uses Redis.")
+    engine.remember("billing", "Invoices are archived at midnight.")
+    print(engine.search_dense("What cache does Relay use?", k=1))
+    print(engine.search_dense("What cache does Relay use?", k=1, use_ann=True, exact_fallback=True))
+```
+
+Start with a fresh database or one fully embedded with the same identity.
+There is no automatic conversion of older graph-only stores. Inference is
+cache-only; missing weights never select a test provider. Both queries and
+chunks must fit 256 model tokens including special tokens. Shorten a query
+or reduce the chunk window and overlap if rejected. See the
+[dense search decision and measured limitations](docs/adr-004-vectors.md).

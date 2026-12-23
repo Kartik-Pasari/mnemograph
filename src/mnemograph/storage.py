@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .embeddings import EmbeddingProvider
     from .ingestion import PreparedFacts
 
 from .config import DatabaseConfig
@@ -350,25 +351,41 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
         chunks: tuple[ChunkInput, ...],
         extractor_identity: str,
         facts: PreparedFacts | None = None,
+        provider: EmbeddingProvider | None = None,
     ) -> RememberResult:
         self._validate_document(source_key, raw_text, chunks, extractor_identity)
         digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         with self._mutex:
             connection = self._require_connection()
+            if provider is not None:
+                self._check_model(
+                    provider.identity.key, provider.identity.dimension, require_complete=True
+                )
+            existing = connection.execute(
+                "SELECT * FROM documents WHERE source_key = ?", (source_key,)
+            ).fetchone()
+            if (
+                existing
+                and existing["content_sha256"] == digest
+                and existing["extractor_identity"] == extractor_identity
+            ):
+                return RememberResult(
+                    self._document_from_row(connection, existing),
+                    False,
+                    self._generation(connection),
+                )
+
+            # The owner lock keeps the duplicate check valid while encoding outside SQL.
+            if provider is not None:
+                from .embeddings import encode
+
+                model = provider.identity
+                rows = encode(provider, [chunk.text for chunk in chunks])
+                blobs = [row.astype("<f4", copy=False).tobytes() for row in rows]
+            elif connection.execute("SELECT 1 FROM meta WHERE key='embedding_identity'").fetchone():
+                raise ValidationError("this store requires its embedding provider")
+
             with self._transaction():
-                existing = connection.execute(
-                    "SELECT * FROM documents WHERE source_key = ?", (source_key,)
-                ).fetchone()
-                if (
-                    existing
-                    and existing["content_sha256"] == digest
-                    and existing["extractor_identity"] == extractor_identity
-                ):
-                    return RememberResult(
-                        self._document_from_row(connection, existing),
-                        False,
-                        self._generation(connection),
-                    )
                 now = self._now()
                 if existing is None:
                     cursor = connection.execute(
@@ -393,6 +410,16 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 document = self._document_by_id(connection, document_id)
                 if facts is not None:
                     facts.write(connection, document.chunks)
+                if provider is not None:
+                    self._bind_model(model.key, model.dimension)
+                    connection.executemany(
+                        """INSERT INTO embeddings(chunk_id, model_identity, dimension, vector_blob)
+                           VALUES (?, ?, ?, ?)""",
+                        (
+                            (chunk.id, model.key, model.dimension, blob)
+                            for chunk, blob in zip(document.chunks, blobs, strict=True)
+                        ),
+                    )
                 generation = self._bump_generation(connection)
                 return RememberResult(document, True, generation)
 
@@ -565,6 +592,46 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                 self._bump_generation(connection)
                 return int(cursor.lastrowid)
 
+    def _check_model(self, key: str, dimension: int, *, require_complete: bool = False) -> None:
+        """Called under the owner lock; v1/v2 manual rows may predate the meta binding."""
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or type(dimension) is not int
+            or dimension <= 0
+        ):
+            raise ValidationError("invalid embedding identity or dimension")
+        db = self._require_connection()
+        bound = db.execute("SELECT value FROM meta WHERE key='embedding_identity'").fetchone()
+        if bound:
+            mismatch = bound[0] != f"{dimension}:{key}"
+        else:
+            # Before the first dense write, a graph-only writer may have added chunks
+            # since the engine opened. Never bind an incomplete legacy collection.
+            if (
+                require_complete
+                and db.execute(
+                    """SELECT 1 FROM chunks c LEFT JOIN embeddings e ON c.id=e.chunk_id
+                   WHERE e.chunk_id IS NULL LIMIT 1"""
+                ).fetchone()
+            ):
+                raise StorageError("missing embedding; full reindex required")
+            mismatch = (
+                db.execute(
+                    "SELECT 1 FROM embeddings WHERE model_identity != ? OR dimension != ? LIMIT 1",
+                    (key, dimension),
+                ).fetchone()
+                is not None
+            )
+        if mismatch:
+            raise ValidationError("embedding model mismatch; full reindex required")
+
+    def _bind_model(self, key: str, dimension: int) -> None:
+        self._check_model(key, dimension)
+        self._require_connection().execute(
+            "INSERT OR IGNORE INTO meta VALUES ('embedding_identity', ?)", (f"{dimension}:{key}",)
+        )
+
     def put_embedding(self, embedding: EmbeddingRecord) -> None:
         values = tuple(float(value) for value in embedding.values)
         if embedding.dimension != len(values) or embedding.dimension <= 0:
@@ -588,6 +655,7 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
                     is None
                 ):
                     raise DocumentNotFoundError(f"chunk {embedding.chunk_id}")
+                self._check_model(embedding.model_identity, embedding.dimension)
                 connection.execute(
                     "INSERT OR REPLACE INTO embeddings "
                     "(chunk_id, model_identity, dimension, vector_blob) VALUES (?, ?, ?, ?)",
@@ -603,18 +671,39 @@ class SQLiteMemoryStore(AbstractContextManager["SQLiteMemoryStore"]):
             ).fetchone()
             if row is None:
                 raise DocumentNotFoundError(f"embedding for chunk {chunk_id}")
-            expected_bytes = row["dimension"] * 4
-            blob = bytes(row["vector_blob"])
-            if len(blob) != expected_bytes:
-                raise StorageError("stored embedding has an invalid byte length")
-            values = struct.unpack(f"<{row['dimension']}f", blob)
-            if any(not math.isfinite(value) for value in values):
-                raise StorageError("stored embedding contains non-finite values")
-            if not math.isclose(
-                math.sqrt(sum(value * value for value in values)), 1.0, rel_tol=1e-4, abs_tol=1e-4
-            ):
-                raise StorageError("stored embedding is not L2-normalized")
-            return EmbeddingRecord(row["chunk_id"], row["model_identity"], row["dimension"], values)
+            return self._decode_embedding(row)
+
+    @staticmethod
+    def _decode_embedding(row: sqlite3.Row) -> EmbeddingRecord:
+        if type(row["dimension"]) is not int or row["dimension"] <= 0:
+            raise StorageError("invalid stored embedding dimension")
+        expected_bytes = row["dimension"] * 4
+        blob = row["vector_blob"]
+        if not isinstance(blob, bytes) or len(blob) != expected_bytes:
+            raise StorageError("stored embedding has an invalid byte length")
+        values = struct.unpack(f"<{row['dimension']}f", blob)
+        if any(not math.isfinite(value) for value in values):
+            raise StorageError("stored embedding contains non-finite values")
+        if not math.isclose(
+            math.sqrt(sum(value * value for value in values)), 1.0, rel_tol=1e-4, abs_tol=1e-4
+        ):
+            raise StorageError("stored embedding is not L2-normalized")
+        return EmbeddingRecord(row["chunk_id"], row["model_identity"], row["dimension"], values)
+
+    def _embedding_rows(self, key: str, dimension: int) -> Iterator[EmbeddingRecord]:
+        """Stream a complete snapshot. Caller holds the owner lock throughout."""
+        db = self._require_connection()
+        self._check_model(key, dimension)
+        rows = db.execute(
+            """SELECT e.* FROM chunks c LEFT JOIN embeddings e ON e.chunk_id=c.id
+               ORDER BY c.id"""
+        )
+        for row in rows:
+            if row["chunk_id"] is None:
+                raise StorageError("missing embedding; full reindex required")
+            if row["model_identity"] != key or row["dimension"] != dimension:
+                raise StorageError("stored embedding model mismatch")
+            yield self._decode_embedding(row)
 
     def stats(self) -> StoreStats:
         with self._mutex:

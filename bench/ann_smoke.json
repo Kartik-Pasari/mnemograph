@@ -1,0 +1,1557 @@
+{
+  "python": "3.12.16",
+  "numpy": "2.2.6",
+  "torch": "2.16.0+cpu",
+  "platform": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "threads": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1"
+  },
+  "model": {
+    "model_id": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "preprocessing": "sentence-transformers:5.1.2/transformers:4.57.3/strip/256/l2-f32:v1",
+    "dimension": 384
+  },
+  "config": {
+    "tables": 8,
+    "bits": 12,
+    "seed": 42,
+    "radius": 1,
+    "max_probes": 104,
+    "max_scans": 8192,
+    "max_candidates": 512
+  },
+  "k": 5,
+  "fallback": false,
+  "queries": [
+    "Where do failed Relay jobs wait?",
+    "How does Maple throttle traffic?",
+    "Does Quartz reuse database connections?",
+    "How can I investigate Beacon query slowness?",
+    "When are Piper certificates rotated?",
+    "Which database serves Drift reports?",
+    "How are old Orbit sessions cleaned up?",
+    "Where does Finch send timing metrics?",
+    "How often does Relay archive bills?",
+    "What happens when Maple dependencies stop responding?",
+    "Does Quartz roll out changes gradually?",
+    "How is Beacon event data organized?"
+  ],
+  "stats": {
+    "vectors": 96,
+    "vector_bytes": 147456,
+    "plane_bytes": 147456,
+    "memberships": 768,
+    "buckets": 644
+  },
+  "build_ns": 5553330,
+  "p50_p95": {
+    "exact_ns": [
+      112768.0,
+      163618.94999999987
+    ],
+    "ann_ns": [
+      159744.0,
+      280351.94999999995
+    ],
+    "candidates": [
+      8.0,
+      17.0
+    ],
+    "scanned": [
+      9.0,
+      18.0
+    ]
+  },
+  "matches": 17,
+  "total": 60,
+  "recall": 0.2833333333333333,
+  "rows": [
+    {
+      "repeat": 0,
+      "query": 0,
+      "exact": [
+        10,
+        1,
+        11,
+        5,
+        3
+      ],
+      "ann": [
+        1,
+        4,
+        8,
+        9
+      ],
+      "overlap": 1,
+      "candidates": 4,
+      "scanned": 4,
+      "truncated": [],
+      "shortfall": 1,
+      "exact_ns": 112000,
+      "ann_ns": 147671
+    },
+    {
+      "repeat": 0,
+      "query": 1,
+      "exact": [
+        22,
+        14,
+        15,
+        16,
+        18
+      ],
+      "ann": [
+        18,
+        13,
+        17,
+        21,
+        25
+      ],
+      "overlap": 1,
+      "candidates": 8,
+      "scanned": 8,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 116367,
+      "ann_ns": 184861
+    },
+    {
+      "repeat": 0,
+      "query": 2,
+      "exact": [
+        27,
+        30,
+        39,
+        75,
+        34
+      ],
+      "ann": [
+        27,
+        30,
+        25,
+        31,
+        40
+      ],
+      "overlap": 2,
+      "candidates": 8,
+      "scanned": 10,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 127956,
+      "ann_ns": 163414
+    },
+    {
+      "repeat": 0,
+      "query": 3,
+      "exact": [
+        40,
+        42,
+        46,
+        44,
+        28
+      ],
+      "ann": [
+        40,
+        42,
+        44,
+        38,
+        39
+      ],
+      "overlap": 3,
+      "candidates": 12,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 113835,
+      "ann_ns": 165827
+    },
+    {
+      "repeat": 0,
+      "query": 4,
+      "exact": [
+        53,
+        55,
+        89,
+        58,
+        59
+      ],
+      "ann": [
+        54,
+        17,
+        52,
+        67,
+        3
+      ],
+      "overlap": 0,
+      "candidates": 5,
+      "scanned": 5,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 113595,
+      "ann_ns": 149389
+    },
+    {
+      "repeat": 0,
+      "query": 5,
+      "exact": [
+        66,
+        63,
+        64,
+        72,
+        70
+      ],
+      "ann": [
+        63,
+        64,
+        65,
+        69,
+        90
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 16,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 140399,
+      "ann_ns": 176273
+    },
+    {
+      "repeat": 0,
+      "query": 6,
+      "exact": [
+        79,
+        81,
+        82,
+        31,
+        75
+      ],
+      "ann": [
+        79,
+        75,
+        76,
+        78,
+        77
+      ],
+      "overlap": 2,
+      "candidates": 17,
+      "scanned": 18,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 119030,
+      "ann_ns": 160779
+    },
+    {
+      "repeat": 0,
+      "query": 7,
+      "exact": [
+        92,
+        94,
+        88,
+        90,
+        96
+      ],
+      "ann": [
+        92,
+        85,
+        32,
+        8,
+        58
+      ],
+      "overlap": 1,
+      "candidates": 6,
+      "scanned": 6,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 110144,
+      "ann_ns": 145579
+    },
+    {
+      "repeat": 0,
+      "query": 8,
+      "exact": [
+        5,
+        9,
+        45,
+        1,
+        12
+      ],
+      "ann": [
+        77,
+        29,
+        23
+      ],
+      "overlap": 0,
+      "candidates": 3,
+      "scanned": 3,
+      "truncated": [],
+      "shortfall": 2,
+      "exact_ns": 106453,
+      "ann_ns": 169474
+    },
+    {
+      "repeat": 0,
+      "query": 9,
+      "exact": [
+        22,
+        13,
+        23,
+        15,
+        16
+      ],
+      "ann": [
+        22,
+        23,
+        19,
+        34,
+        35
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 15,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 116673,
+      "ann_ns": 159758
+    },
+    {
+      "repeat": 0,
+      "query": 10,
+      "exact": [
+        34,
+        29,
+        35,
+        33,
+        27
+      ],
+      "ann": [
+        34,
+        29,
+        28,
+        30,
+        25
+      ],
+      "overlap": 2,
+      "candidates": 14,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 110137,
+      "ann_ns": 153768
+    },
+    {
+      "repeat": 0,
+      "query": 11,
+      "exact": [
+        48,
+        42,
+        39,
+        46,
+        45
+      ],
+      "ann": [
+        48,
+        96,
+        47,
+        41,
+        83
+      ],
+      "overlap": 1,
+      "candidates": 7,
+      "scanned": 7,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 133181,
+      "ann_ns": 159617
+    },
+    {
+      "repeat": 1,
+      "query": 0,
+      "exact": [
+        10,
+        1,
+        11,
+        5,
+        3
+      ],
+      "ann": [
+        1,
+        4,
+        8,
+        9
+      ],
+      "overlap": 1,
+      "candidates": 4,
+      "scanned": 4,
+      "truncated": [],
+      "shortfall": 1,
+      "exact_ns": 134588,
+      "ann_ns": 159010
+    },
+    {
+      "repeat": 1,
+      "query": 1,
+      "exact": [
+        22,
+        14,
+        15,
+        16,
+        18
+      ],
+      "ann": [
+        18,
+        13,
+        17,
+        21,
+        25
+      ],
+      "overlap": 1,
+      "candidates": 8,
+      "scanned": 8,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 111959,
+      "ann_ns": 148953
+    },
+    {
+      "repeat": 1,
+      "query": 2,
+      "exact": [
+        27,
+        30,
+        39,
+        75,
+        34
+      ],
+      "ann": [
+        27,
+        30,
+        25,
+        31,
+        40
+      ],
+      "overlap": 2,
+      "candidates": 8,
+      "scanned": 10,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 108243,
+      "ann_ns": 147713
+    },
+    {
+      "repeat": 1,
+      "query": 3,
+      "exact": [
+        40,
+        42,
+        46,
+        44,
+        28
+      ],
+      "ann": [
+        40,
+        42,
+        44,
+        38,
+        39
+      ],
+      "overlap": 3,
+      "candidates": 12,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 105718,
+      "ann_ns": 553370
+    },
+    {
+      "repeat": 1,
+      "query": 4,
+      "exact": [
+        53,
+        55,
+        89,
+        58,
+        59
+      ],
+      "ann": [
+        54,
+        17,
+        52,
+        67,
+        3
+      ],
+      "overlap": 0,
+      "candidates": 5,
+      "scanned": 5,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 161368,
+      "ann_ns": 163534
+    },
+    {
+      "repeat": 1,
+      "query": 5,
+      "exact": [
+        66,
+        63,
+        64,
+        72,
+        70
+      ],
+      "ann": [
+        63,
+        64,
+        65,
+        69,
+        90
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 16,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 113323,
+      "ann_ns": 193776
+    },
+    {
+      "repeat": 1,
+      "query": 6,
+      "exact": [
+        79,
+        81,
+        82,
+        31,
+        75
+      ],
+      "ann": [
+        79,
+        75,
+        76,
+        78,
+        77
+      ],
+      "overlap": 2,
+      "candidates": 17,
+      "scanned": 18,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 121340,
+      "ann_ns": 164966
+    },
+    {
+      "repeat": 1,
+      "query": 7,
+      "exact": [
+        92,
+        94,
+        88,
+        90,
+        96
+      ],
+      "ann": [
+        92,
+        85,
+        32,
+        8,
+        58
+      ],
+      "overlap": 1,
+      "candidates": 6,
+      "scanned": 6,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 110448,
+      "ann_ns": 145082
+    },
+    {
+      "repeat": 1,
+      "query": 8,
+      "exact": [
+        5,
+        9,
+        45,
+        1,
+        12
+      ],
+      "ann": [
+        77,
+        29,
+        23
+      ],
+      "overlap": 0,
+      "candidates": 3,
+      "scanned": 3,
+      "truncated": [],
+      "shortfall": 2,
+      "exact_ns": 106087,
+      "ann_ns": 142128
+    },
+    {
+      "repeat": 1,
+      "query": 9,
+      "exact": [
+        22,
+        13,
+        23,
+        15,
+        16
+      ],
+      "ann": [
+        22,
+        23,
+        19,
+        34,
+        35
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 15,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 147886,
+      "ann_ns": 177805
+    },
+    {
+      "repeat": 1,
+      "query": 10,
+      "exact": [
+        34,
+        29,
+        35,
+        33,
+        27
+      ],
+      "ann": [
+        34,
+        29,
+        28,
+        30,
+        25
+      ],
+      "overlap": 2,
+      "candidates": 14,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 113406,
+      "ann_ns": 186200
+    },
+    {
+      "repeat": 1,
+      "query": 11,
+      "exact": [
+        48,
+        42,
+        39,
+        46,
+        45
+      ],
+      "ann": [
+        48,
+        96,
+        47,
+        41,
+        83
+      ],
+      "overlap": 1,
+      "candidates": 7,
+      "scanned": 7,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 117988,
+      "ann_ns": 153904
+    },
+    {
+      "repeat": 2,
+      "query": 0,
+      "exact": [
+        10,
+        1,
+        11,
+        5,
+        3
+      ],
+      "ann": [
+        1,
+        4,
+        8,
+        9
+      ],
+      "overlap": 1,
+      "candidates": 4,
+      "scanned": 4,
+      "truncated": [],
+      "shortfall": 1,
+      "exact_ns": 107257,
+      "ann_ns": 142336
+    },
+    {
+      "repeat": 2,
+      "query": 1,
+      "exact": [
+        22,
+        14,
+        15,
+        16,
+        18
+      ],
+      "ann": [
+        18,
+        13,
+        17,
+        21,
+        25
+      ],
+      "overlap": 1,
+      "candidates": 8,
+      "scanned": 8,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 106464,
+      "ann_ns": 143429
+    },
+    {
+      "repeat": 2,
+      "query": 2,
+      "exact": [
+        27,
+        30,
+        39,
+        75,
+        34
+      ],
+      "ann": [
+        27,
+        30,
+        25,
+        31,
+        40
+      ],
+      "overlap": 2,
+      "candidates": 8,
+      "scanned": 10,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107332,
+      "ann_ns": 174537
+    },
+    {
+      "repeat": 2,
+      "query": 3,
+      "exact": [
+        40,
+        42,
+        46,
+        44,
+        28
+      ],
+      "ann": [
+        40,
+        42,
+        44,
+        38,
+        39
+      ],
+      "overlap": 3,
+      "candidates": 12,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 115687,
+      "ann_ns": 153906
+    },
+    {
+      "repeat": 2,
+      "query": 4,
+      "exact": [
+        53,
+        55,
+        89,
+        58,
+        59
+      ],
+      "ann": [
+        54,
+        17,
+        52,
+        67,
+        3
+      ],
+      "overlap": 0,
+      "candidates": 5,
+      "scanned": 5,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 109463,
+      "ann_ns": 143033
+    },
+    {
+      "repeat": 2,
+      "query": 5,
+      "exact": [
+        66,
+        63,
+        64,
+        72,
+        70
+      ],
+      "ann": [
+        63,
+        64,
+        65,
+        69,
+        90
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 16,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107044,
+      "ann_ns": 175509
+    },
+    {
+      "repeat": 2,
+      "query": 6,
+      "exact": [
+        79,
+        81,
+        82,
+        31,
+        75
+      ],
+      "ann": [
+        79,
+        75,
+        76,
+        78,
+        77
+      ],
+      "overlap": 2,
+      "candidates": 17,
+      "scanned": 18,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 142438,
+      "ann_ns": 196510
+    },
+    {
+      "repeat": 2,
+      "query": 7,
+      "exact": [
+        92,
+        94,
+        88,
+        90,
+        96
+      ],
+      "ann": [
+        92,
+        85,
+        32,
+        8,
+        58
+      ],
+      "overlap": 1,
+      "candidates": 6,
+      "scanned": 6,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 117730,
+      "ann_ns": 149635
+    },
+    {
+      "repeat": 2,
+      "query": 8,
+      "exact": [
+        5,
+        9,
+        45,
+        1,
+        12
+      ],
+      "ann": [
+        77,
+        29,
+        23
+      ],
+      "overlap": 0,
+      "candidates": 3,
+      "scanned": 3,
+      "truncated": [],
+      "shortfall": 2,
+      "exact_ns": 106768,
+      "ann_ns": 140287
+    },
+    {
+      "repeat": 2,
+      "query": 9,
+      "exact": [
+        22,
+        13,
+        23,
+        15,
+        16
+      ],
+      "ann": [
+        22,
+        23,
+        19,
+        34,
+        35
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 15,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107736,
+      "ann_ns": 183920
+    },
+    {
+      "repeat": 2,
+      "query": 10,
+      "exact": [
+        34,
+        29,
+        35,
+        33,
+        27
+      ],
+      "ann": [
+        34,
+        29,
+        28,
+        30,
+        25
+      ],
+      "overlap": 2,
+      "candidates": 14,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 117350,
+      "ann_ns": 231690
+    },
+    {
+      "repeat": 2,
+      "query": 11,
+      "exact": [
+        48,
+        42,
+        39,
+        46,
+        45
+      ],
+      "ann": [
+        48,
+        96,
+        47,
+        41,
+        83
+      ],
+      "overlap": 1,
+      "candidates": 7,
+      "scanned": 7,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 235889,
+      "ann_ns": 319868
+    },
+    {
+      "repeat": 3,
+      "query": 0,
+      "exact": [
+        10,
+        1,
+        11,
+        5,
+        3
+      ],
+      "ann": [
+        1,
+        4,
+        8,
+        9
+      ],
+      "overlap": 1,
+      "candidates": 4,
+      "scanned": 4,
+      "truncated": [],
+      "shortfall": 1,
+      "exact_ns": 230912,
+      "ann_ns": 287571
+    },
+    {
+      "repeat": 3,
+      "query": 1,
+      "exact": [
+        22,
+        14,
+        15,
+        16,
+        18
+      ],
+      "ann": [
+        18,
+        13,
+        17,
+        21,
+        25
+      ],
+      "overlap": 1,
+      "candidates": 8,
+      "scanned": 8,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 206387,
+      "ann_ns": 279972
+    },
+    {
+      "repeat": 3,
+      "query": 2,
+      "exact": [
+        27,
+        30,
+        39,
+        75,
+        34
+      ],
+      "ann": [
+        27,
+        30,
+        25,
+        31,
+        40
+      ],
+      "overlap": 2,
+      "candidates": 8,
+      "scanned": 10,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 135318,
+      "ann_ns": 164143
+    },
+    {
+      "repeat": 3,
+      "query": 3,
+      "exact": [
+        40,
+        42,
+        46,
+        44,
+        28
+      ],
+      "ann": [
+        40,
+        42,
+        44,
+        38,
+        39
+      ],
+      "overlap": 3,
+      "candidates": 12,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 112004,
+      "ann_ns": 159730
+    },
+    {
+      "repeat": 3,
+      "query": 4,
+      "exact": [
+        53,
+        55,
+        89,
+        58,
+        59
+      ],
+      "ann": [
+        54,
+        17,
+        52,
+        67,
+        3
+      ],
+      "overlap": 0,
+      "candidates": 5,
+      "scanned": 5,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 110656,
+      "ann_ns": 145394
+    },
+    {
+      "repeat": 3,
+      "query": 5,
+      "exact": [
+        66,
+        63,
+        64,
+        72,
+        70
+      ],
+      "ann": [
+        63,
+        64,
+        65,
+        69,
+        90
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 16,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 147074,
+      "ann_ns": 172177
+    },
+    {
+      "repeat": 3,
+      "query": 6,
+      "exact": [
+        79,
+        81,
+        82,
+        31,
+        75
+      ],
+      "ann": [
+        79,
+        75,
+        76,
+        78,
+        77
+      ],
+      "overlap": 2,
+      "candidates": 17,
+      "scanned": 18,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 112213,
+      "ann_ns": 161626
+    },
+    {
+      "repeat": 3,
+      "query": 7,
+      "exact": [
+        92,
+        94,
+        88,
+        90,
+        96
+      ],
+      "ann": [
+        92,
+        85,
+        32,
+        8,
+        58
+      ],
+      "overlap": 1,
+      "candidates": 6,
+      "scanned": 6,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 109357,
+      "ann_ns": 149342
+    },
+    {
+      "repeat": 3,
+      "query": 8,
+      "exact": [
+        5,
+        9,
+        45,
+        1,
+        12
+      ],
+      "ann": [
+        77,
+        29,
+        23
+      ],
+      "overlap": 0,
+      "candidates": 3,
+      "scanned": 3,
+      "truncated": [],
+      "shortfall": 2,
+      "exact_ns": 107493,
+      "ann_ns": 172414
+    },
+    {
+      "repeat": 3,
+      "query": 9,
+      "exact": [
+        22,
+        13,
+        23,
+        15,
+        16
+      ],
+      "ann": [
+        22,
+        23,
+        19,
+        34,
+        35
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 15,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 116066,
+      "ann_ns": 161077
+    },
+    {
+      "repeat": 3,
+      "query": 10,
+      "exact": [
+        34,
+        29,
+        35,
+        33,
+        27
+      ],
+      "ann": [
+        34,
+        29,
+        28,
+        30,
+        25
+      ],
+      "overlap": 2,
+      "candidates": 14,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 155563,
+      "ann_ns": 172730
+    },
+    {
+      "repeat": 3,
+      "query": 11,
+      "exact": [
+        48,
+        42,
+        39,
+        46,
+        45
+      ],
+      "ann": [
+        48,
+        96,
+        47,
+        41,
+        83
+      ],
+      "overlap": 1,
+      "candidates": 7,
+      "scanned": 7,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 110405,
+      "ann_ns": 177787
+    },
+    {
+      "repeat": 4,
+      "query": 0,
+      "exact": [
+        10,
+        1,
+        11,
+        5,
+        3
+      ],
+      "ann": [
+        1,
+        4,
+        8,
+        9
+      ],
+      "overlap": 1,
+      "candidates": 4,
+      "scanned": 4,
+      "truncated": [],
+      "shortfall": 1,
+      "exact_ns": 117055,
+      "ann_ns": 145508
+    },
+    {
+      "repeat": 4,
+      "query": 1,
+      "exact": [
+        22,
+        14,
+        15,
+        16,
+        18
+      ],
+      "ann": [
+        18,
+        13,
+        17,
+        21,
+        25
+      ],
+      "overlap": 1,
+      "candidates": 8,
+      "scanned": 8,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 106142,
+      "ann_ns": 146535
+    },
+    {
+      "repeat": 4,
+      "query": 2,
+      "exact": [
+        27,
+        30,
+        39,
+        75,
+        34
+      ],
+      "ann": [
+        27,
+        30,
+        25,
+        31,
+        40
+      ],
+      "overlap": 2,
+      "candidates": 8,
+      "scanned": 10,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 105822,
+      "ann_ns": 143422
+    },
+    {
+      "repeat": 4,
+      "query": 3,
+      "exact": [
+        40,
+        42,
+        46,
+        44,
+        28
+      ],
+      "ann": [
+        40,
+        42,
+        44,
+        38,
+        39
+      ],
+      "overlap": 3,
+      "candidates": 12,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 104187,
+      "ann_ns": 177385
+    },
+    {
+      "repeat": 4,
+      "query": 4,
+      "exact": [
+        53,
+        55,
+        89,
+        58,
+        59
+      ],
+      "ann": [
+        54,
+        17,
+        52,
+        67,
+        3
+      ],
+      "overlap": 0,
+      "candidates": 5,
+      "scanned": 5,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 115395,
+      "ann_ns": 145879
+    },
+    {
+      "repeat": 4,
+      "query": 5,
+      "exact": [
+        66,
+        63,
+        64,
+        72,
+        70
+      ],
+      "ann": [
+        63,
+        64,
+        65,
+        69,
+        90
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 16,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107716,
+      "ann_ns": 151512
+    },
+    {
+      "repeat": 4,
+      "query": 6,
+      "exact": [
+        79,
+        81,
+        82,
+        31,
+        75
+      ],
+      "ann": [
+        79,
+        75,
+        76,
+        78,
+        77
+      ],
+      "overlap": 2,
+      "candidates": 17,
+      "scanned": 18,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107480,
+      "ann_ns": 154987
+    },
+    {
+      "repeat": 4,
+      "query": 7,
+      "exact": [
+        92,
+        94,
+        88,
+        90,
+        96
+      ],
+      "ann": [
+        92,
+        85,
+        32,
+        8,
+        58
+      ],
+      "overlap": 1,
+      "candidates": 6,
+      "scanned": 6,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 133182,
+      "ann_ns": 159502
+    },
+    {
+      "repeat": 4,
+      "query": 8,
+      "exact": [
+        5,
+        9,
+        45,
+        1,
+        12
+      ],
+      "ann": [
+        77,
+        29,
+        23
+      ],
+      "overlap": 0,
+      "candidates": 3,
+      "scanned": 3,
+      "truncated": [],
+      "shortfall": 2,
+      "exact_ns": 109257,
+      "ann_ns": 139849
+    },
+    {
+      "repeat": 4,
+      "query": 9,
+      "exact": [
+        22,
+        13,
+        23,
+        15,
+        16
+      ],
+      "ann": [
+        22,
+        23,
+        19,
+        34,
+        35
+      ],
+      "overlap": 2,
+      "candidates": 15,
+      "scanned": 15,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107751,
+      "ann_ns": 155668
+    },
+    {
+      "repeat": 4,
+      "query": 10,
+      "exact": [
+        34,
+        29,
+        35,
+        33,
+        27
+      ],
+      "ann": [
+        34,
+        29,
+        28,
+        30,
+        25
+      ],
+      "overlap": 2,
+      "candidates": 14,
+      "scanned": 14,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 107118,
+      "ann_ns": 181722
+    },
+    {
+      "repeat": 4,
+      "query": 11,
+      "exact": [
+        48,
+        42,
+        39,
+        46,
+        45
+      ],
+      "ann": [
+        48,
+        96,
+        47,
+        41,
+        83
+      ],
+      "overlap": 1,
+      "candidates": 7,
+      "scanned": 7,
+      "truncated": [],
+      "shortfall": 0,
+      "exact_ns": 116166,
+      "ann_ns": 148289
+    }
+  ]
+}
